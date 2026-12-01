@@ -1,0 +1,2654 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Arb Desk · DEV46R1</title>
+<!-- Firebase (compat SDK — works with plain script tags, no build step) -->
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script>
+  // Firebase project config (safe to expose — security comes from Auth + database rules)
+  var firebaseConfig = {
+    apiKey: "AIzaSyCIWsRtF-1vWrmqBUgj2QegTvKm8MSBOsw",
+    authDomain: "arb-desk.firebaseapp.com",
+    databaseURL: "https://arb-desk-default-rtdb.asia-southeast1.firebasedatabase.app",
+    projectId: "arb-desk",
+    storageBucket: "arb-desk.firebasestorage.app",
+    messagingSenderId: "893707402500",
+    appId: "1:893707402500:web:517f252a572e159e68e451"
+  };
+  try{ firebase.initializeApp(firebaseConfig); }catch(e){ /* already initialised */ }
+  // roles
+  var ARBDESK_FULL_UID = "M06x8RHGx8VHK0zHGoXmM22cwCa2";   // full access (read+write)
+  // any other authenticated user is read-only (enforced by DB rules + UI hiding)
+  var ARBDESK_USER = null;      // set after sign-in
+  var ARBDESK_READONLY = true;  // default until we know the user
+</script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Sora:wght@400;600;700;800&display=swap');
+
+  :root{
+    --bg:#171b21; --panel:#1e242c; --panel2:#191f26; --line:#3a4658;
+    --ink:#f0f4f9; --dim:#aab6c8; --faint:#7e8ca0;
+    --green:#3fb950; --green-d:#1a7f37; --red:#f85149; --amber:#e3a72c;
+    --acc:#58a6ff; --acc-d:#1f6feb; --chip:#242b35;
+    --rowline:#2c333e; --g1:rgba(88,166,255,.08); --g2:rgba(63,185,80,.05);
+    --addbtn-ink:#0d1117;
+  }
+  [data-theme="light"]{
+    --bg:#f4f6fb; --panel:#ffffff; --panel2:#f0f3f9; --line:#d9e0ec;
+    --ink:#1a2332; --dim:#5c6b82; --faint:#9aa7bd;
+    --green:#1a7f37; --green-d:#15803d; --red:#cf222e; --amber:#9a6700;
+    --acc:#1f6feb; --acc-d:#0a58ca; --chip:#eef2f9;
+    --rowline:#e6ebf3; --g1:rgba(31,111,235,.06); --g2:rgba(26,127,55,.05);
+    --addbtn-ink:#ffffff;
+  }
+  /* warm dark — cozy taupe/mocha grey, softer than the cool dark */
+  [data-theme="warmdark"]{
+    --bg:#211d1c; --panel:#2b2624; --panel2:#251f1e; --line:#544a44;
+    --ink:#f5eee7; --dim:#c2b3a7; --faint:#8f8177;
+    --green:#7ccf6a; --green-d:#4a8f3c; --red:#f5806c; --amber:#ecbc65;
+    --acc:#eeb877; --acc-d:#a86a1f; --chip:#332c29;
+    --rowline:#3a322e; --g1:rgba(232,176,106,.07); --g2:rgba(111,191,94,.05);
+    --addbtn-ink:#211d1c;
+  }
+  /* warm light — cream paper, low glare */
+  [data-theme="warmlight"]{
+    --bg:#f7f2e9; --panel:#fffdf8; --panel2:#f3ecdf; --line:#e4d8c4;
+    --ink:#3a3126; --dim:#7a6c56; --faint:#b0a288;
+    --green:#4a7c2f; --green-d:#3d6b26; --red:#c0492e; --amber:#9a6a1a;
+    --acc:#b8860b; --acc-d:#96690a; --chip:#f0e8d8;
+    --rowline:#ece2d0; --g1:rgba(184,134,11,.06); --g2:rgba(74,124,47,.05);
+    --addbtn-ink:#fffdf8;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{
+    background:
+      radial-gradient(900px 500px at 85% -10%, var(--g1), transparent 60%),
+      radial-gradient(700px 400px at -5% 110%, var(--g2), transparent 55%),
+      var(--bg);
+    color:var(--ink); font-family:'Sora',system-ui,sans-serif;
+    min-height:100vh; padding:16px; line-height:1.4;
+    transition:background .25s,color .25s;
+  }
+  .wrap{max-width:720px;margin:0;padding-left:16px}
+  header{display:flex;align-items:baseline;justify-content:space-between;margin-bottom:18px;flex-wrap:wrap;gap:8px}
+  h1{font-size:22px;font-weight:800;letter-spacing:-.5px}
+  h1 span{color:var(--acc)}
+  .sub{font-family:'Space Mono',monospace;font-size:12px;color:var(--dim)}
+  .grid{display:grid;grid-template-columns:1fr;gap:16px}
+  .card{background:linear-gradient(180deg,var(--panel),var(--panel2));border:1px solid var(--line);border-radius:14px;padding:16px;transition:background .25s,border-color .25s}
+  .card h2{font-size:12px;text-transform:uppercase;letter-spacing:1.5px;color:var(--dim);margin-bottom:14px;font-weight:700;font-family:'Space Mono',monospace}
+
+  .row{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px}
+  .row3{grid-template-columns:1fr 1fr 1fr}
+  @media(max-width:560px){
+    body{padding:12px}
+    .row,.row3{grid-template-columns:1fr;gap:8px;margin-bottom:8px}
+    .card{padding:13px}
+    h1{font-size:19px}
+  }
+  label{display:block;font-size:11px;color:var(--dim);margin-bottom:3px;font-family:'Space Mono',monospace;text-transform:uppercase;letter-spacing:.5px}
+  input,select{
+    width:100%;background:var(--panel2);border:1px solid var(--line);border-radius:8px;
+    color:var(--ink);padding:8px 10px;font-family:'Space Mono',monospace;font-size:14px;outline:none;transition:.15s;
+  }
+  input:focus,select:focus{border-color:var(--acc);box-shadow:0 0 0 3px rgba(88,166,255,.12)}
+  .flash-hl{border-color:var(--acc) !important;box-shadow:0 0 0 3px rgba(88,166,255,.35) !important;animation:hlpulse .6s ease-in-out 2}
+  @keyframes hlpulse{0%,100%{box-shadow:0 0 0 3px rgba(88,166,255,.35)}50%{box-shadow:0 0 0 6px rgba(88,166,255,.5)}}
+  input::placeholder{color:#3a4357}
+
+  .legtag{display:inline-block;font-family:'Space Mono',monospace;font-size:10px;font-weight:700;padding:2px 8px;border-radius:5px;margin-bottom:7px}
+  .legA{background:rgba(88,166,255,.15);color:var(--acc)}
+  .legB{background:rgba(63,185,80,.15);color:var(--green)}
+  .divider{height:1px;background:var(--line);margin:11px 0}
+
+  .out{background:var(--panel2);border:1px dashed var(--line);border-radius:10px;padding:12px;margin-top:4px}
+  .bigstake{font-family:'Space Mono',monospace;font-size:13px;color:var(--dim);display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)}
+  .bigstake:last-child{border-bottom:none}
+  .bigstake b{font-size:20px;color:var(--ink);font-weight:700}
+  .bigstake .hl{color:var(--green)}
+  .pos{color:var(--green)} .neg{color:var(--red)}
+
+  button{cursor:pointer;border:none;font-family:'Sora';font-weight:700;border-radius:8px;transition:.15s}
+  .btn-add{width:100%;background:linear-gradient(180deg,var(--acc),var(--acc-d));color:var(--addbtn-ink);padding:12px;font-size:14px;margin-top:6px}
+  .btn-add:hover{filter:brightness(1.1)}
+  /* read-only users: hide all editing controls (writes are also blocked by DB rules) */
+  body.readonly .btn-add:not(#oPinUpdateBtn),
+  body.readonly #logButtons,
+  body.readonly [onclick^="removePlaced"],
+  body.readonly [onclick^="delRow"],
+  body.readonly [onclick^="addArbLegs"],
+  body.readonly [onclick^="addExtraBet"],
+  body.readonly [onclick^="addAll"],
+  body.readonly [onclick^="clearLog"]{ display:none !important; }
+  /* read-only: hide the settings card entirely. Placed bets are now a SEPARATE card, so they stay visible. */
+  body.readonly #secSettings{ display:none !important; }
+  body.readonly [onclick="openSettings()"]{ display:none !important; }
+  body.readonly #roBanner{ display:block; }
+  .btn-ghost{background:var(--chip);color:var(--dim);border:1px solid var(--line);padding:7px 12px;font-size:12px}
+  .qnav{width:40px;height:40px;border-radius:50%;border:1.5px solid var(--qc,#1f6feb);background:color-mix(in srgb, var(--qc,#1f6feb) 22%, transparent);color:var(--qc,#1f6feb);font-size:18px;cursor:pointer;display:flex;align-items:center;justify-content:center;padding:0;line-height:1;transition:background .15s,transform .1s;backdrop-filter:blur(2px)}
+  .qnav:hover{background:color-mix(in srgb, var(--qc,#1f6feb) 40%, transparent)}
+  .qnav:active{transform:scale(.92)}
+  @media(max-width:640px){.qnav{width:36px;height:36px;font-size:16px}#quickNav{right:8px;gap:7px}}
+  .btn-ghost:hover{color:var(--ink);border-color:var(--acc)}
+  .dirbtn{background:var(--chip);color:var(--dim);padding:7px 12px;font-size:12px;font-family:'Space Mono',monospace;border:none}
+  .dirbtn.active{background:var(--acc-d);color:#fff}
+  .dirbtn:not(.active):hover{color:var(--ink)}
+
+  table{width:100%;border-collapse:collapse;font-family:'Space Mono',monospace;font-size:12px;margin-top:4px}
+  th{text-align:left;color:var(--dim);font-weight:400;font-size:10px;text-transform:uppercase;padding:6px 8px;border-bottom:1px solid var(--line)}
+  td{padding:7px 8px;border-bottom:1px solid var(--rowline);color:var(--ink)}
+  tr:hover td{background:rgba(88,166,255,.04)}
+  .num{text-align:right}
+  .del{color:var(--faint);cursor:pointer;font-weight:700}
+  .del:hover{color:var(--red)}
+  .empty{color:var(--faint);text-align:center;padding:24px;font-family:'Space Mono',monospace;font-size:12px}
+
+  .stat{display:flex;gap:18px;flex-wrap:wrap;margin-top:12px}
+  .stat div{font-family:'Space Mono',monospace}
+  .stat .k{font-size:10px;color:var(--dim);text-transform:uppercase}
+  .stat .v{font-size:17px;font-weight:700;white-space:nowrap}
+
+  .toolbar{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+  .note{font-size:11px;color:var(--faint);font-family:'Space Mono',monospace;margin-top:7px;line-height:1.5}
+  .toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%) translateY(20px);background:var(--green-d);color:#fff;padding:11px 20px;border-radius:8px;font-family:'Space Mono',monospace;font-size:13px;opacity:0;transition:.25s;pointer-events:none}
+  .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+  .pillrow{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
+</style>
+</head>
+<body>
+<!-- ===== LOCK OVERLAY (full-block passcode gate; deterrent only on file://) ===== -->
+<div id="lockOverlay" style="position:fixed;inset:0;z-index:99999;display:flex;align-items:center;justify-content:center;background:#0d1117;font-family:'Space Mono',monospace">
+  <div style="width:min(320px,86vw);text-align:center;color:#e6edf3">
+    <div style="font-size:34px;margin-bottom:6px">🔒</div>
+    <div style="font-size:15px;font-weight:700;letter-spacing:1px;margin-bottom:4px">ARBDESK — SIGN IN</div>
+    <div style="font-size:10px;color:#484f58;margin-bottom:14px">ArbDesk DEV46R1 · Extra history DEV46 · auth v41 · sync DEV31R3 · clock DEV41 — CLOUD · tombstone TTL 30d</div>
+    <input id="authEmail" type="email" autocomplete="username" placeholder="email"
+      style="width:100%;box-sizing:border-box;padding:11px 12px;margin-bottom:8px;font-family:'Space Mono',monospace;font-size:14px;border:1px solid #30363d;border-radius:8px;background:#161b22;color:#e6edf3;outline:none">
+    <input id="authPass" type="password" autocomplete="current-password" placeholder="password"
+      style="width:100%;box-sizing:border-box;padding:11px 12px;font-family:'Space Mono',monospace;font-size:14px;border:1px solid #30363d;border-radius:8px;background:#161b22;color:#e6edf3;outline:none">
+    <label style="display:flex;align-items:center;gap:6px;justify-content:center;margin-top:8px;font-size:11px;color:#8b949e;cursor:pointer">
+      <input id="authRemember" type="checkbox" checked style="width:auto;margin:0"> stay signed in</label>
+    <div id="lockErr" style="min-height:16px;margin-top:8px;font-size:12px;color:#f85149"></div>
+    <button id="lockBtn" style="width:100%;margin-top:6px;padding:11px;font-family:'Space Mono',monospace;font-size:14px;font-weight:700;border:none;border-radius:8px;background:#238636;color:#fff;cursor:pointer">sign in</button>
+    <div id="lockClock" style="margin-top:14px;font-size:12px;color:#8b949e;text-align:left;line-height:1.5"></div>
+  </div>
+</div>
+
+<div class="wrap">
+  <div class="grid">
+    <!-- LEFT: CALCULATOR -->
+    <div class="card" id="secCalc">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px">
+        <h2 style="margin:0">① Stake Calculator <span id="appVersion" class="sub">DEV46R1</span></h2>
+        <div style="display:flex;align-items:center;gap:10px">
+          <span class="sub" id="clock"></span>
+          <button class="btn-ghost" id="themeBtn" onclick="toggleTheme()" style="font-size:15px;padding:5px 9px">🌙</button>
+        </div>
+      </div>
+
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:3px">
+        <label style="margin:0">📲 Paste TG alert → auto-fill</label>
+        <div style="display:flex;gap:6px">
+          <button class="btn-ghost" onclick="reuseTG()">↻ Reuse</button>
+          <button class="btn-ghost" onclick="clearCalc()">✕ Clear all</button>
+        </div>
+      </div>
+      <textarea id="tgPaste" rows="5" placeholder="Paste the whole Telegram message here…"
+        style="width:100%;background:var(--panel2);border:1px solid var(--line);border-radius:8px;color:var(--ink);padding:10px 11px;font-family:'Space Mono',monospace;font-size:12px;line-height:1.5;outline:none;resize:vertical"
+        oninput="parseTG()"></textarea>
+      <div id="tgStatus" class="note" style="margin-top:5px"></div>
+      <div style="height:10px"></div>
+
+      <div class="row">
+        <div>
+          <label>Match / Event</label>
+          <input id="event" placeholder="曼城 -vs- 水晶宮">
+        </div>
+        <div>
+          <label>League</label>
+          <input id="league" list="leagues" placeholder="英超">
+          <datalist id="leagues">
+            <option>英超</option><option>英冠</option><option>意甲</option><option>西甲</option>
+            <option>德甲</option><option>德乙</option><option>荷甲</option><option>荷乙</option>
+            <option>J1</option><option>J2</option><option>葡超</option><option>韩K1</option>
+            <option>澳A</option><option>欧冠</option><option>欧霸</option><option>瑞典超</option>
+          </datalist>
+        </div>
+      </div>
+
+      <div class="divider"></div>
+
+      <!-- DIRECTION + PROFIT MODE (one row) -->
+      <div id="secDir" style="display:flex;align-items:center;gap:10px;margin-bottom:10px;flex-wrap:wrap;scroll-margin-top:12px">
+        <label style="margin:0">Direction</label>
+        <div style="display:flex;gap:0;border:1px solid var(--line);border-radius:8px;overflow:hidden">
+          <button id="dirB" class="dirbtn" onclick="setDir('B',true)">know B → calc A</button>
+          <button id="dirA" class="dirbtn" onclick="setDir('A',true)">know A → calc B</button>
+        </div>
+        <label style="margin:0 0 0 8px">Mode</label>
+        <select id="modeSel" onchange="setMode(this.value,true)" style="width:auto;min-width:180px">
+          <option value="bal">balanced (50/50)</option>
+          <option value="s60">60% A / 40% B</option>
+          <option value="s70">70% A / 30% B</option>
+          <option value="s80">80% A / 20% B</option>
+          <option value="maxA">max A · no loss B (100/0)</option>
+        </select>
+      </div>
+
+      <!-- LEG A -->
+      <span class="legtag legA">LEG A · the value bet</span>
+      <div class="row row3">
+        <div>
+          <label>Bookie A</label>
+          <select id="bkA">
+            <option>HKJB</option><option>pin</option><option>ex 198</option><option>198 fix</option><option>96.one</option>
+          </select>
+        </div>
+        <div>
+          <label>Selection A</label>
+          <input id="selA" placeholder="小 3.25">
+        </div>
+        <div>
+          <label>Odds A (dec)</label>
+          <input id="oddsA" type="number" step="0.001" placeholder="1.02">
+        </div>
+      </div>
+      <div class="row row3">
+        <div>
+          <label id="lblStakeA">Stake A</label>
+          <input id="stakeA" type="number" step="1" placeholder="—">
+        </div>
+        <div>
+          <label>Hedge odds B (dec)</label>
+          <input id="oddsB" type="number" step="0.001" placeholder="1.01">
+        </div>
+        <div>
+          <label>Rounding</label>
+          <select id="round">
+            <option value="1">nearest 1</option>
+            <option value="10">nearest 10</option>
+            <option value="100" selected>nearest 100</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- LEG B -->
+      <span class="legtag legB">LEG B · the hedge</span>
+      <div class="row row3">
+        <div>
+          <label>Bookie B</label>
+          <select id="bkB">
+            <option>198 fix</option><option>HKJB</option><option>pin</option><option>ex 198</option><option>96.one</option>
+          </select>
+        </div>
+        <div>
+          <label>Selection B</label>
+          <input id="selB" placeholder="大 3.25">
+        </div>
+        <div>
+          <label id="lblStakeB">Stake B</label>
+          <input id="stakeB" type="number" step="1" placeholder="—">
+        </div>
+      </div>
+
+      <!-- OUTPUT -->
+      <div class="out" id="outBox">
+        <div class="bigstake">
+          <span>Real stake A on <b id="oBkA" style="font-size:13px;color:var(--acc)">A</b> <span id="oTagA" style="color:var(--faint);font-size:11px"></span></span>
+          <b class="hl" id="oStakeA">—</b>
+        </div>
+        <div class="bigstake">
+          <span>Real stake B on <b id="oBkB" style="font-size:13px;color:var(--green)">B</b> <span id="oTagB" style="color:var(--faint);font-size:11px"></span></span>
+          <b class="hl" id="oStakeBout">—</b>
+        </div>
+        <div class="bigstake" style="background:rgba(88,166,255,.06);margin:0 -6px;padding-left:6px;padding-right:6px;border-radius:6px">
+          <span>↳ <b style="font-size:13px;color:var(--amber)">PLACE</b> <span id="oSelA" style="color:var(--ink);font-size:12px"></span> on <b id="oPlBkA" style="font-size:13px;color:var(--acc)">A</b> <b id="oOddsA" style="color:var(--acc);font-size:17px;font-weight:700;background:rgba(88,166,255,.15);padding:1px 6px;border-radius:4px"></b> <span id="oPtAnote" style="color:var(--faint);font-size:11px"></span></span>
+          <b class="hl" id="oPlaceA">—</b>
+        </div>
+        <div class="bigstake" style="background:rgba(63,185,80,.06);margin:0 -6px;padding-left:6px;padding-right:6px;border-radius:6px">
+          <span>↳ <b style="font-size:13px;color:var(--amber)">PLACE</b> <span id="oSelB" style="color:var(--ink);font-size:12px"></span> on <b id="oPlBkB" style="font-size:13px;color:var(--green)">B</b> <b id="oOddsB" style="color:var(--green);font-size:17px;font-weight:700;background:rgba(63,185,80,.15);padding:1px 6px;border-radius:4px"></b> <span id="oPtBnote" style="color:var(--faint);font-size:11px"></span></span>
+          <b class="hl" id="oPlaceB">—</b>
+        </div>
+        <div class="bigstake">
+          <span>Return if A wins</span><b id="oRetA">—</b>
+        </div>
+        <div class="bigstake">
+          <span>Return if B wins</span><b id="oRetB">—</b>
+        </div>
+        <div style="background:rgba(88,166,255,.10);border:1px solid rgba(88,166,255,.30);border-radius:8px;margin:10px -6px 0;padding:10px 12px">
+          <div style="display:flex;justify-content:space-between;align-items:baseline;font-family:'Space Mono',monospace;font-size:15px;font-weight:700">
+            <span>Locked profit (A / B) &nbsp;<b id="oProfit">—</b></span>
+            <span id="oProfitNote" style="font-weight:400;font-size:12px"></span>
+          </div>
+          <div id="oPinRow" style="display:none;justify-content:space-between;align-items:center;font-family:'Space Mono',monospace;font-size:15px;margin-top:8px;padding-top:8px;border-top:1px solid rgba(88,166,255,.25)">
+            <span style="color:var(--dim)">Pin (leg A)</span>
+            <span id="oPinTag"></span>
+          </div>
+        </div>
+        <div id="oKellyRow" style="display:none;background:rgba(210,153,34,.12);border:1px solid rgba(210,153,34,.35);margin:8px -6px 0;padding:8px 10px;border-radius:8px">
+          <div id="oKellyHead" style="display:flex;justify-content:space-between;align-items:center;font-family:'Space Mono',monospace;font-size:13px">
+            <span>➕ <b style="color:#d29922">EXTRA</b> <span id="oKellySel" style="color:var(--ink);font-size:12px"></span> on <b id="oKellyBk" style="color:var(--acc)">A</b> <b id="oKellyOdds" style="color:#8957e5;font-size:17px;font-weight:700;background:rgba(137,87,229,.15);padding:1px 6px;border-radius:4px"></b></span>
+            <b class="hl" id="oKelly" style="color:#2ea043;font-size:17px">—</b>
+          </div>
+          <div id="oKellyEv" style="color:var(--dim);font-size:11px;margin-top:3px"></div>
+          <div id="oKellyNote" style="color:var(--faint);font-size:11px;margin-top:1px"></div>
+          <div id="oKellyDup" style="display:none;color:#f85149;font-size:13px;font-weight:600;margin-top:8px;padding:8px 10px;background:rgba(248,81,73,.12);border:1px solid rgba(248,81,73,.4);border-radius:7px;font-family:'Space Mono',monospace;line-height:1.5"></div>
+          <label id="oKellyAgainWrap" style="display:none;align-items:center;gap:8px;margin-top:7px;padding:7px 10px;background:rgba(248,81,73,.06);border-radius:7px;font-size:13px;font-weight:600;text-transform:none;letter-spacing:0;color:var(--ink);cursor:pointer">
+            <input type="checkbox" id="betAgain" style="width:auto;margin:0;transform:scale(1.3)" onchange="toggleBetAgain()"> bet again (override — I really want to place this)
+          </label>
+          <div id="oKellyEditWrap" style="display:none;align-items:center;gap:8px;margin-top:6px;padding:7px 10px;background:rgba(210,153,34,.08);border-radius:7px;font-size:12px;text-transform:none;letter-spacing:0">
+            <span style="font-family:'Space Mono',monospace;color:var(--dim);white-space:nowrap">log this amount:</span>
+            <input id="oKellyEdit" type="number" step="100" min="0" style="width:120px;margin:0;font-family:'Space Mono',monospace;font-size:14px;font-weight:700" oninput="editExtraStake()">
+            <span style="font-family:'Space Mono',monospace;color:var(--dim);white-space:nowrap">(suggested: <b id="oKellySugg" style="color:#2ea043">—</b>)</span>
+          </div>
+          <div id="oKellyTotRow" style="display:flex;justify-content:space-between;align-items:center;font-family:'Space Mono',monospace;font-size:14px;font-weight:700;margin-top:7px;padding-top:7px;border-top:1px solid rgba(210,153,34,.35)">
+            <span id="oKellyTotLbl">TOTAL on A (arb + extra)</span>
+            <b id="oKellyTot" style="color:#d29922;font-size:18px">—</b>
+          </div>
+        </div>
+        <div id="oPinManual" style="display:none;background:rgba(210,153,34,.08);border:1px dashed rgba(210,153,34,.45);margin:8px -6px 0;padding:9px 11px;border-radius:8px">
+          <div style="font-family:'Space Mono',monospace;font-size:12px;color:var(--dim);margin-bottom:7px">⚠ no pin ref in alert — check Pinnacle's price and enter it to get vig/edge + extra bet:</div>
+          <div style="display:flex;gap:10px;align-items:end">
+            <div style="flex:1;min-width:0"><label id="oPinLblA">pin — YOUR side (Leg A) HK</label><input id="oPinManA" type="number" step="0.001" placeholder="e.g. 0.85" style="width:100%;box-sizing:border-box" onkeydown="if(event.key==='Enter')applyManualPin()"></div>
+            <div style="flex:1;min-width:0"><label id="oPinLblB">pin — other side HK</label><input id="oPinManB" type="number" step="0.001" placeholder="e.g. 1.05" style="width:100%;box-sizing:border-box" onkeydown="if(event.key==='Enter')applyManualPin()"></div>
+            <button id="oPinUpdateBtn" class="btn-add" style="flex:0 0 auto;width:auto;margin-top:0;padding:9px 14px;background:linear-gradient(180deg,#e0a02e,#b07d15);color:#fff;white-space:nowrap" onclick="applyManualPin()">↳ update</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="logButtons" style="display:flex;gap:6px;margin-top:6px">
+        <button class="btn-add" style="flex:1;margin-top:0;background:linear-gradient(180deg,#2ea043,#1a7f37);color:#fff" onclick="addArbLegs()">＋ Only arb legs</button>
+        <button class="btn-add" style="flex:1;margin-top:0;background:linear-gradient(180deg,#e0a02e,#b07d15);color:#fff" onclick="addExtraBet()">＋ Only bet extra</button>
+        <button class="btn-add" style="flex:1;margin-top:0;background:linear-gradient(180deg,#4493f8,#1f6feb);color:#fff" onclick="addAll()">＋ Add all</button>
+      </div>
+    </div>
+
+    <!-- RIGHT: TODAY'S LOG -->
+    <div class="card" id="secLog">
+      <h2>② Today's Log</h2>
+      <div class="pillrow">
+        <span class="sub" style="margin-right:auto">date</span>
+        <input id="logdate" type="date" style="width:auto;padding:6px 9px;font-size:12px">
+      </div>
+      <table>
+        <thead><tr><th>bookie</th><th>selection</th><th class="num">odds</th><th class="num">stake</th><th></th></tr></thead>
+        <tbody id="logBody"><tr><td colspan="5" class="empty">no legs yet — add from calculator</td></tr></tbody>
+      </table>
+
+      <div class="stat">
+        <div><div class="k">legs</div><div class="v" id="sLegs">0</div></div>
+        <div><div class="k">turnover</div><div class="v" id="sTurn">0</div></div>
+        <div><div class="k">est. profit</div><div class="v pos" id="sReb">0</div></div>
+      </div>
+
+      <div class="toolbar">
+        <button class="btn-ghost" onclick="copyTSV()">📋 Copy rows (paste to Excel)</button>
+        <button class="btn-ghost" onclick="dlCSV()">⬇ Download CSV</button>
+        <button class="btn-ghost" onclick="openBackups()">🕑 Backups</button>
+        <button class="btn-ghost" onclick="clearLog()">✕ Clear</button>
+      </div>
+      <div class="note">
+        Columns match your <b>bet record</b> sheet: date · time to KO · bookie · league · event · selection · odds · stake · <i>(4 blanks: P/L, rebate, bet, spacer)</i> · pin vig · edge.<br>
+        "Copy rows" → click cell A-next-empty in bet record → paste. P/L, rebate &amp; bet formulas fill themselves; pin vig &amp; edge land in the right columns (Leg A row only).
+      </div>
+    </div>
+
+    <!-- SETTINGS (moved to bottom) -->
+    <div class="card" id="secSettings">
+      <div id="cfgHeader" style="display:flex;justify-content:space-between;align-items:center;cursor:pointer" onclick="toggleCfg()">
+        <h2 style="margin:0">⚙ Bookie Settings · rebate &amp; PT</h2>
+        <span class="btn-ghost" id="cfgToggle">show</span>
+      </div>
+      <div id="cfgPanel" style="display:none;margin-top:14px">
+        <table id="cfgTable">
+          <thead><tr><th>bookie</th><th class="num">rebate %</th><th class="num">account PT %</th><th></th></tr></thead>
+          <tbody id="cfgBody"></tbody>
+        </table>
+        <div class="row row3" style="margin-top:12px;align-items:end;gap:8px">
+          <div>
+            <label>New bookie name</label>
+            <input id="newBk" placeholder="e.g. matchbook">
+          </div>
+          <div>
+            <label>rebate %</label>
+            <input id="newReb" type="number" step="0.01" placeholder="0.00">
+          </div>
+          <div>
+            <label>PT %</label>
+            <input id="newPt" type="number" step="1" placeholder="100">
+          </div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+          <button class="btn-ghost" onclick="addBk()">＋ Add bookie</button>
+          <button class="btn-ghost" onclick="exportCfg()" style="margin-left:auto">⬇ Export settings</button>
+          <button class="btn-ghost" onclick="document.getElementById('cfgFile').click()">⬆ Import settings</button>
+          <input id="cfgFile" type="file" accept=".json" style="display:none" onchange="importCfg(this)">
+        </div>
+        <div class="note">
+          <b>Rebate</b>: + = you earn on turnover, − = you pay (ex 198). Used for the est-rebate tally.<br>
+          <b>PT (account %)</b>: your share of the line. At 50% PT the tool tells you to place <b>2×</b> your target stake. Place-stake = target ÷ PT.<br>
+          Edits auto-save in this browser. If reopening resets them, use <b>Export</b> to keep a backup and <b>Import</b> to reload.
+        </div>
+
+        <div class="divider"></div>
+        <h2 style="margin:14px 0 10px">⚖ Profit-mode rules</h2>
+        <table>
+          <thead><tr><th>Bookie A</th><th>Bookie B</th><th>mode</th><th></th></tr></thead>
+          <tbody id="ruleBody"></tbody>
+        </table>
+        <div class="row row3" style="margin-top:12px;align-items:end;gap:8px">
+          <div>
+            <label>Bookie A</label>
+            <select id="newRuleA"></select>
+          </div>
+          <div>
+            <label>Bookie B</label>
+            <select id="newRuleB"></select>
+          </div>
+          <div>
+            <label>mode</label>
+            <select id="newRuleMode">
+              <option value="maxA">max A · no loss B (100/0)</option>
+              <option value="s80">80% A / 20% B</option>
+              <option value="s70">70% A / 30% B</option>
+              <option value="s60">60% A / 40% B</option>
+              <option value="bal">balanced (50/50)</option>
+            </select>
+          </div>
+        </div>
+        <button class="btn-ghost" style="margin-top:8px" onclick="addRule()">＋ Add rule</button>
+        <div class="note">
+          When Leg A and Leg B bookies match a rule (exact A→B order), that profit mode is applied and <b>locked</b> automatically. No match → balanced. Rules export/import with settings.
+        </div>
+
+        <div class="divider"></div>
+        <h2 style="margin:14px 0 10px">📈 Pin edge → mode rules</h2>
+        <table style="table-layout:fixed;width:100%">
+          <colgroup>
+            <col style="width:18%"><col style="width:18%"><col style="width:18%"><col style="width:36%"><col style="width:10%">
+          </colgroup>
+          <thead><tr>
+            <th>vig ≤ %</th><th>edge &gt; %</th><th>edge ≤ %</th><th>mode</th><th></th>
+          </tr></thead>
+          <tbody id="edgeBody"></tbody>
+        </table>
+        <div style="display:grid;grid-template-columns:18% 18% 18% 36% 10%;gap:0;margin-top:10px;align-items:end">
+          <div style="padding-right:8px"><label>vig ≤ %</label><input id="newEdgeVig" type="number" step="0.5" placeholder="12"></div>
+          <div style="padding-right:8px"><label>edge &gt; %</label><input id="newEdgeMin" type="number" step="0.1" placeholder="1.5"></div>
+          <div style="padding-right:8px"><label>edge ≤ %</label><input id="newEdgeMax" type="number" step="0.1" placeholder="3"></div>
+          <div style="padding-right:8px"><label>mode</label>
+            <select id="newEdgeMode">
+              <option value="maxA">max A (100/0)</option>
+              <option value="s80">80/20</option>
+              <option value="s70">70/30</option>
+              <option value="s60">60/40</option>
+              <option value="bal">balanced</option>
+            </select>
+          </div>
+          <div></div>
+        </div>
+        <button class="btn-ghost" style="margin-top:8px" onclick="addEdgeRule()">＋ Add edge band</button>
+        <div class="note">
+          When an alert has a <b>pin ref</b> line, vig + edge are computed and the <b>first matching band</b> (top to bottom) sets the mode, overriding the bookie rule. Leave edge-max blank for "no upper limit". A row with vig above its "vig ≤ %" always → balanced.
+        </div>
+
+        <div class="divider"></div>
+        <h2 style="margin:14px 0 10px">💰 Staking parameters</h2>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px 14px;max-width:460px">
+          <div><label>Kelly multiplier</label><input id="stkKelly" type="number" step="0.001" onchange="setStaking('kelly',this.value)"></div>
+          <div><label>Bankroll</label><input id="stkBankroll" type="number" step="1000" onchange="setStaking('bankroll',this.value)"></div>
+          <div><label>Edge floor %</label><input id="stkFloor" type="number" step="0.05" onchange="setStaking('floor',this.value)"></div>
+        </div>
+        <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:12px 0 2px;max-width:460px">
+          <label style="display:flex;align-items:center;gap:7px;cursor:pointer;margin:0">
+            <input id="stkLevel" type="checkbox" onchange="setStaking('level',this.checked)" style="width:auto;margin:0">
+            <span><b>Level stake mode</b> — flat extra, no Kelly</span>
+          </label>
+          <div style="margin-left:auto"><label style="font-size:11px">Level stake $</label><input id="stkLevelStake" type="number" step="100" onchange="setStaking('levelStake',this.value)" style="width:120px"></div>
+        </div>
+        <div class="note" style="line-height:1.6">
+          <b>Level stake mode</b>: when on, every extra bet uses the fixed <b>Level stake $</b> amount (no Kelly / cap / bankroll sizing). The pin-edge <b>floor</b> still applies — an extra is only placed when there's pin data and the edge clears the floor; it's just sized flat instead of by Kelly.
+        </div>
+        <div class="note" style="line-height:1.6">
+          <b>Extra-bet staking rule</b> (Kelly mode — used when Level stake is OFF): size the unhedged extra by Kelly on the pin edge, with —<br>
+          • <b>floor</b>: only bet if pin edge ≥ the edge-floor setting (below → no extra bet)<br>
+          • <b>haircut</b>: subtract <b>0.5%</b> from the edge before sizing<br>
+          • <b>edge cap</b>: cap the sizing edge at <b>5%</b> (guards against stale-price readings)<br>
+          • <b>vig tier</b>: full Kelly at pin vig ≤ 8%, half Kelly above<br>
+          • <b>per-bet cap</b>: stake never exceeds <b>2%</b> of bankroll<br>
+          • <b>rounding</b>: nearest 10 under 100, else nearest 100<br>
+          Adjustable: <b>Kelly multiplier</b>, <b>Bankroll</b>, and <b>Edge floor</b>. Exports/imports with settings.
+        </div>
+
+        <div class="divider"></div>
+        <h2 style="margin:14px 0 10px">🎨 Theme</h2>
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+          <label style="margin:0">Default theme</label>
+          <select id="themeSel" onchange="setTheme(this.value)" style="width:auto;min-width:160px">
+            <option value="dark">🌙 dark</option>
+            <option value="warmdark">🔥 warm dark</option>
+            <option value="light">☀️ light</option>
+            <option value="warmlight">🕯️ warm light</option>
+          </select>
+        </div>
+        <div class="note">
+          The 🌙/☀️ button top-right also cycles themes. Your choice is remembered for next time.
+        </div>
+      </div>
+    </div>
+
+    <!-- PLACED EXTRA BETS — standalone card (independent of settings visibility) -->
+    <div class="card" id="secPlaced">
+      <h2 style="margin:0 0 10px;display:flex;justify-content:space-between;align-items:baseline;gap:10px"><span>📌 Placed extra bets (this session) <span id="syncStatus" style="font-family:'Space Mono',monospace;font-size:10px;font-weight:400;color:var(--dim)"></span> <span id="roleBadge" style="font-family:'Space Mono',monospace;font-size:10px;font-weight:700;color:#e0a02e"></span></span><span style="display:flex;align-items:baseline;gap:10px;white-space:nowrap"><span id="placedTotal" style="font-family:'Space Mono',monospace;font-size:12px;font-weight:700"></span><a href="javascript:void(0)" onclick="signOut()" style="font-family:'Space Mono',monospace;font-size:10px;color:var(--dim);text-decoration:none">sign out</a></span></h2>
+      <div id="clockWarn" style="display:none;font-family:'Space Mono',monospace;font-size:11px;color:#c1352d;background:rgba(193,53,45,.1);border:1px solid rgba(193,53,45,.3);border-radius:7px;padding:7px 10px;margin-bottom:8px"></div>
+      <div id="placedList"></div>
+      <div class="note">
+        Extra bets you've logged are remembered here so re-arbing the same game (same day + market) warns you — even after you clear or copy the log. Each entry auto-removes after its kickoff. Remove one to allow betting that game again.
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast">copied</div>
+
+<!-- floating quick-nav -->
+<div id="quickNav" style="position:fixed;right:12px;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;gap:9px;z-index:50">
+  <button class="qnav" style="--qc:#1f6feb" title="Calculator" onclick="jumpTo('secDir')">🧮</button>
+  <button class="qnav" style="--qc:#2ea043" title="Today's log" onclick="jumpTo('secLog')">📋</button>
+  <button class="qnav" style="--qc:#d29922" title="Placed bets" onclick="openPlaced()">✅</button>
+  <button class="qnav" style="--qc:#e0508a" title="Settings" onclick="openSettings()">⚙️</button>
+  <button class="qnav" style="--qc:#8957e5" title="Top" onclick="window.scrollTo({top:0,behavior:'smooth'})">⬆️</button>
+  <button class="qnav" style="--qc:#8957e5" title="Bottom" onclick="window.scrollTo({top:document.body.scrollHeight,behavior:'smooth'})">⬇️</button>
+</div>
+
+<script>
+const $=id=>document.getElementById(id);
+// ===== LOCK GATE (full-block passcode; SHA-256, deterrent only) =====
+// To change the passcode: replace LOCK_HASH with the SHA-256 hex of your new code.
+const LOCK_HASH='36f817964b1ef56082c1f92ff9bce922de0f0ba0acc973155b1a4cfc5e6fa096';
+// self-contained SHA-256 (no crypto.subtle — works on file:// without a secure context)
+function sha256hex(ascii){
+  function rr(v,a){return (v>>>a)|(v<<(32-a));}
+  var mp=Math.pow, mw=mp(2,32), result='';
+  var words=[], bitLen=ascii.length*8;
+  var hash=sha256hex.h=sha256hex.h||[], k=sha256hex.k=sha256hex.k||[], pc=k.length, comp={};
+  for(var cand=2; pc<64; cand++){
+    if(!comp[cand]){
+      for(var i=0;i<313;i+=cand){comp[i]=cand;}
+      hash[pc]=(mp(cand,.5)*mw)|0; k[pc++]=(mp(cand,1/3)*mw)|0;
+    }
+  }
+  ascii+='\x80';
+  while(ascii.length%64-56)ascii+='\x00';
+  for(i=0;i<ascii.length;i++){
+    var j=ascii.charCodeAt(i);
+    if(j>>8)return '';
+    words[i>>2]|=j<<((3-i)%4)*8;
+  }
+  words[words.length]=(bitLen/mw)|0; words[words.length]=bitLen;
+  for(j=0;j<words.length;){
+    var w=words.slice(j,j+=16), oldHash=hash;
+    hash=hash.slice(0,8);
+    for(i=0;i<64;i++){
+      var w15=w[i-15], w2=w[i-2], a=hash[0], e=hash[4];
+      var t1=hash[7]+(rr(e,6)^rr(e,11)^rr(e,25))+((e&hash[5])^((~e)&hash[6]))+k[i]
+        +(w[i]=i<16?w[i]:(w[i-16]+(rr(w15,7)^rr(w15,18)^(w15>>>3))+w[i-7]+(rr(w2,17)^rr(w2,19)^(w2>>>10)))|0);
+      var t2=(rr(a,2)^rr(a,13)^rr(a,22))+((a&hash[1])^(a&hash[2])^(hash[1]&hash[2]));
+      hash=[(t1+t2)|0].concat(hash); hash[4]=(hash[4]+t1)|0;
+    }
+    for(i=0;i<8;i++){hash[i]=(hash[i]+oldHash[i])|0;}
+  }
+  for(i=0;i<8;i++){for(j=3;j+1;j--){var b=(hash[i]>>(j*8))&255; result+=((b<16)?0:'')+b.toString(16);}}
+  return result;
+}
+// Firebase Auth sign-in (replaces the old passcode lock)
+async function tryUnlock(){
+  const email=($('authEmail')&&$('authEmail').value||'').trim();
+  const pass =($('authPass') &&$('authPass').value )||'';
+  const err=$('lockErr'), btn=$('lockBtn');
+  if(!email || !pass){ err.textContent='enter email and password'; return; }
+  err.textContent=''; if(btn){ btn.disabled=true; btn.textContent='signing in…'; }
+  try{
+    // remember-me: local persistence (stays signed in) vs session (until tab closes)
+    const remember = $('authRemember') ? $('authRemember').checked : true;
+    const P = firebase.auth.Auth.Persistence;
+    await firebase.auth().setPersistence(remember ? P.LOCAL : P.SESSION);
+    const cred = await firebase.auth().signInWithEmailAndPassword(email, pass);
+    // belt-and-suspenders: don't rely only on onAuthStateChanged — set user + unlock now
+    ARBDESK_USER = (cred && cred.user) ? cred.user : firebase.auth().currentUser;
+    ARBDESK_READONLY = !(ARBDESK_USER && ARBDESK_USER.uid === ARBDESK_FULL_UID);
+    try{ finishUnlock(); }catch(fe){ err.textContent='unlock error: '+(fe&&fe.message||fe); }
+  }catch(e){
+    const msg = (e && e.code) ? e.code.replace('auth/','').replace(/-/g,' ') : (e&&e.message)||'sign-in failed';
+    err.textContent = msg;
+    if($('authPass')) $('authPass').value='';
+  }finally{
+    if(btn){ btn.disabled=false; btn.textContent='sign in'; }
+  }
+}
+// called once we have an authenticated user AND the clock is verified → reveal the tool
+let LAST_UNLOCK_UID=null;
+function finishUnlock(){
+  if(!ARBDESK_USER) return;                 // must be signed in
+  if(!CLOCK_OK){ renderLockClock(); const e=$('lockErr'); if(e) e.textContent='verifying time…'; return; } // clock must be verified first
+  const e=$('lockErr');if(e)e.textContent='';
+  applyRoleUI();
+  const o=$('lockOverlay'); if(o){ o.style.display='none'; try{ o.remove(); }catch(x){} }
+  // now that we're authenticated, pull the cloud copy (was deferred until sign-in)
+  if(LAST_UNLOCK_UID!==ARBDESK_USER.uid){
+    LAST_UNLOCK_UID=ARBDESK_USER.uid;
+    if(typeof syncPull==='function') syncPull();
+  }
+}
+// set role from the signed-in UID and hide editing controls for read-only users
+function applyRoleUI(){
+  ARBDESK_READONLY = !(ARBDESK_USER && ARBDESK_USER.uid === ARBDESK_FULL_UID);
+  document.body.classList.toggle('readonly', ARBDESK_READONLY);
+  // add a small role badge + sign-out to the placed title
+  const badge=$('roleBadge');
+  if(badge) badge.textContent = ARBDESK_READONLY ? 'view-only' : '';
+}
+function signOut(){ try{ firebase.auth().signOut(); }catch(e){} location.reload(); }
+// render the clock-verification state inside the lock overlay
+function renderLockClock(){
+  const el=$('lockClock'); if(!el) return;
+  if(CLOCK_OK){
+    el.innerHTML='<span style="color:#3fb950">✓ time verified</span>';
+    return;
+  }
+  if(CLOCK_SYNCING){
+    el.innerHTML='<span style="color:#8b949e">⏳ verifying network time…</span>';
+    return;
+  }
+  // sync failed → confirm/correct on the lock screen (unlock stays blocked until resolved)
+  const devHKT = new Date().toLocaleString('en-GB',{timeZone:'Asia/Hong_Kong',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'});
+  el.innerHTML =
+      '<div style="color:#f0883e">⚠ could not verify network time'+(CLOCK_ERR?' ('+CLOCK_ERR+')':'')+'.</div>'
+    + '<div style="margin-top:4px;color:#e6edf3">device shows: <b>'+devHKT+' HKT</b></div>'
+    + '<div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap">'
+    +   '<button onclick="lockConfirmDeviceClock()" style="padding:5px 9px;border:1px solid #30363d;border-radius:6px;background:#238636;color:#fff;font-family:inherit;font-size:11px;cursor:pointer">✓ correct — use this</button>'
+    +   '<button onclick="lockShowCorrect()" style="padding:5px 9px;border:1px solid #30363d;border-radius:6px;background:#161b22;color:#e6edf3;font-family:inherit;font-size:11px;cursor:pointer">✎ enter correct HKT</button>'
+    +   '<button onclick="syncClock()" style="padding:5px 9px;border:1px solid #30363d;border-radius:6px;background:#161b22;color:#e6edf3;font-family:inherit;font-size:11px;cursor:pointer">retry</button>'
+    + '</div>'
+    + '<div id="lockCorrectRow" style="display:none;margin-top:8px">'
+    +   '<input id="lockCorrectInput" type="datetime-local" style="width:100%;box-sizing:border-box;padding:6px;font-family:inherit;font-size:12px;border:1px solid #30363d;border-radius:6px;background:#161b22;color:#e6edf3">'
+    +   '<button onclick="lockApplyCorrect()" style="margin-top:6px;width:100%;padding:6px;border:none;border-radius:6px;background:#238636;color:#fff;font-family:inherit;font-size:12px;cursor:pointer">apply</button>'
+    + '</div>';
+}
+function lockConfirmDeviceClock(){ CLOCK_OFFSET=0; CLOCK_OK=true; onClockConfirmed(); }
+function lockShowCorrect(){
+  const r=$('lockCorrectRow'); if(!r) return;
+  r.style.display='block';
+  const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Hong_Kong',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}).formatToParts(new Date()).reduce((o,x)=>(o[x.type]=x.value,o),{});
+  const inp=$('lockCorrectInput'); if(inp) inp.value=parts.year+'-'+parts.month+'-'+parts.day+'T'+parts.hour+':'+parts.minute;
+}
+function lockApplyCorrect(){
+  const v=$('lockCorrectInput') && $('lockCorrectInput').value;
+  if(!v){ return; }
+  const [dp,tp]=v.split('T'); const [y,mo,dy]=dp.split('-').map(Number); const [hh,mm]=tp.split(':').map(Number);
+  const trueHKTms=Date.UTC(y,mo-1,dy,hh,mm)-8*3600*1000;
+  CLOCK_OFFSET=trueHKTms-Date.now(); CLOCK_OK=true; onClockConfirmed();
+}
+// shared: once the clock is confirmed by any means, refresh lock + placed UI and start the timer
+function onClockConfirmed(){
+  updateClockBanner();
+  renderLockClock();
+  if(typeof renderPlaced==='function') renderPlaced();
+  if(typeof startPruneTimer==='function') startPruneTimer();
+  if(typeof finishUnlock==='function') finishUnlock();   // reveal tool if already signed in
+}
+function initLock(){
+  const btn=$('lockBtn');
+  if(btn) btn.addEventListener('click', tryUnlock);
+  // Enter in either field submits
+  ['authEmail','authPass'].forEach(id=>{ const el=$(id); if(el) el.addEventListener('keydown', e=>{ if(e.key==='Enter') tryUnlock(); }); });
+  const em=$('authEmail'); if(em) em.focus();
+  renderLockClock();
+  // start verifying network time immediately, in parallel with sign-in
+  if(typeof syncClock==='function') startClockSyncOnce();
+  // react to Firebase auth state: on sign-in, set role and (if clock ready) reveal the tool
+  if(window.firebase && firebase.auth){
+    firebase.auth().onAuthStateChanged(function(user){
+      ARBDESK_USER = user || null;
+      if(user){
+        ARBDESK_READONLY = (user.uid !== ARBDESK_FULL_UID);
+        finishUnlock();
+      }else{
+        LAST_UNLOCK_UID=null;
+        ARBDESK_READONLY = true;
+        // signed out → make sure the overlay is showing
+        const o=$('lockOverlay'); if(o) o.style.display='flex';
+      }
+    });
+  }
+}
+let CLOCK_SYNC_STARTED=false;
+function startClockSyncOnce(){ if(CLOCK_SYNC_STARTED) return; CLOCK_SYNC_STARTED=true; try{ syncClock(); }catch(e){} }
+// run as soon as possible so the gate is live before anything else
+if(document.readyState!=='loading') initLock();
+else document.addEventListener('DOMContentLoaded', initLock);
+// pin edge state (declared early — parseTG assigns these before their old declaration line)
+let PIN_VIG=null, PIN_EDGE=null, PIN_FAIR=null;
+// current parsed bet identity (for placed-history matching)
+let CUR_EV=null, CUR_DAY=null, CUR_MKT=null, CUR_LINE=null, CUR_KICK=null;
+let LAST_PARSE=null;   // last parseTG() result (agent bridge)
+let BET_AGAIN=false;  // override checkbox state
+let EXTRA_EDIT=null;   // user-typed override stake for logging (null = use computed); reset per alert / per override toggle
+// compute + store pin globals from Leg A's pin side and the other side (HK odds)
+function setPinFromSides(pinSideA, pinOther){
+  if(!(pinSideA>0) || !(pinOther>0)){ PIN_VIG=null; PIN_FAIR=null; PIN_EDGE=null; return false; }
+  const imp=hk=>1/(hk+1);
+  const iA=imp(pinSideA), iO=imp(pinOther), vig=iA+iO;
+  PIN_VIG = vig-1;
+  PIN_FAIR = iA/vig;
+  return true;
+}
+
+// theme — cycle: dark → warm dark → light → warm light
+const THEMES=['dark','warmdark','light','warmlight'];
+const THEME_ICON={dark:'🌙', warmdark:'🔥', light:'☀️', warmlight:'🕯️'};
+function applyTheme(t){
+  if(!THEMES.includes(t))t='warmlight';
+  if(t==='dark')document.documentElement.removeAttribute('data-theme');
+  else document.documentElement.setAttribute('data-theme',t);
+  const b=$('themeBtn'); if(b){b.textContent=THEME_ICON[t]; b.title='theme: '+t+' (click to change)';}
+  const s=$('themeSel'); if(s)s.value=t;
+}
+function setTheme(t){ try{localStorage.setItem('arbTheme',t);}catch(e){} applyTheme(t); if(typeof syncPush==='function') syncPush(); }  // from the settings dropdown
+function toggleTheme(){
+  const cur=document.documentElement.getAttribute('data-theme')||'dark';
+  const next=THEMES[(THEMES.indexOf(cur)+1)%THEMES.length];
+  setTheme(next);
+}
+(function(){let t='warmlight';try{t=localStorage.getItem('arbTheme')||'warmlight';}catch(e){}applyTheme(t);})();
+
+// editable per-bookie config: [rebate fraction, PT fraction]
+const DEFAULTS={
+  'pin':       {reb:0.0005, pt:1.00},
+  'HKJB':      {reb:0,      pt:1.00},
+  'ex 198':    {reb:-0.02,  pt:1.00},
+  '198 fix':   {reb:0,      pt:1.00},
+  '96.one':    {reb:0.01,   pt:1.00}
+};
+let CFG=loadCfg();
+function loadCfg(){
+  try{const s=JSON.parse(localStorage.getItem('arbCfg'));if(s)return {...structuredClone(DEFAULTS),...s};}catch(e){}
+  return structuredClone(DEFAULTS);
+}
+function saveCfg(){localStorage.setItem('arbCfg',JSON.stringify(CFG)); syncPush();}
+function reb(bk){return CFG[bk]?CFG[bk].reb:0;}
+function pt(bk){return (CFG[bk]&&CFG[bk].pt>0)?CFG[bk].pt:1;}
+
+// profit-mode rules: exact A->B pair -> mode. First match wins; else 'bal'.
+const RULE_DEFAULTS=[
+  {a:'HKJB', b:'pin',     mode:'s80'},
+  {a:'HKJB', b:'ex 198',  mode:'s80'},
+  {a:'HKJB', b:'198 fix', mode:'s60'}
+];
+let RULES=loadRules();
+function loadRules(){
+  try{const s=JSON.parse(localStorage.getItem('arbRules'));if(Array.isArray(s))return s;}catch(e){}
+  return structuredClone(RULE_DEFAULTS);
+}
+function saveRules(){localStorage.setItem('arbRules',JSON.stringify(RULES)); syncPush();}
+
+// pin edge → mode bands. Values are fractions (vig 0.12 = 12%). First matching band wins.
+// A band matches when vig <= vigMax AND edge > eMin AND (eMax==null || edge <= eMax).
+const EDGE_DEFAULTS=[
+  {vigMax:0.05, eMin:0, eMax:null, mode:'s80'},   // tight market → 80/20
+  {vigMax:0.08, eMin:0, eMax:null, mode:'s60'},   // ≤8% → 60/40
+  {vigMax:0.12, eMin:0, eMax:null, mode:'bal'},   // ≤12% → balanced
+  {vigMax:0.20, eMin:0, eMax:null, mode:'bal'}    // ≤20% → balanced
+];
+let EDGE_RULES=loadEdge();
+function loadEdge(){
+  try{const s=JSON.parse(localStorage.getItem('arbEdge'));if(Array.isArray(s))return s;}catch(e){}
+  return structuredClone(EDGE_DEFAULTS);
+}
+function saveEdge(){localStorage.setItem('arbEdge',JSON.stringify(EDGE_RULES)); syncPush();}
+
+// staking parameters (stored only — not yet wired into stake sizing)
+const STAKING_DEFAULTS={ clv:0.015, kelly:0.125, bankroll:300000, cap:0.02, floor:0.01, level:false, levelStake:1000 };
+let STAKING=loadStaking();
+function loadStaking(){
+  try{const s=JSON.parse(localStorage.getItem('arbStaking'));if(s&&typeof s==='object')return {...structuredClone(STAKING_DEFAULTS),...s};}catch(e){}
+  return structuredClone(STAKING_DEFAULTS);
+}
+function saveStaking(){localStorage.setItem('arbStaking',JSON.stringify(STAKING)); syncPush();}
+
+// ===== PLACED HISTORY (extra bets already placed) — survives log clearing =====
+// entry: {ev, day, mkt:'hcp'|'ou', line, ts} ; key = day + '|' + ev-lower + '|' + mkt
+let PLACED=loadPlaced();
+function loadPlaced(){
+  try{const raw=localStorage.getItem('arbPlaced'),s=JSON.parse(raw);if(Array.isArray(s)){const next=placedMerge(s,[],{});if(JSON.stringify(next)!==JSON.stringify(s)){placedBackup(raw);localStorage.setItem('arbPlaced',JSON.stringify(next));}return next;}}catch(e){if(e && /backup failed/.test(e.message))throw e;}
+  return [];
+}
+function savePlaced(){placedNormalize();localStorage.setItem('arbPlaced',JSON.stringify(PLACED)); if(typeof snapshotNow==='function')snapshotNow(); syncPush();}
+// ── TOMBSTONES ───────────────────────────────────────────────────────────────
+// A deletion tombstone records the KEY of a removed row + the ms time it was removed.
+// This lets the sync use a per-row MERGE (union of all devices' rows) WITHOUT a delete
+// being undone: a row is shown only if it exists on some device AND has no tombstone
+// newer than the row. Adds therefore never overwrite another device's adds (CASE 1),
+// and deletes/clears still propagate (the tombstone travels with the snapshot).
+// Tombstones older than TOMB_TTL are dropped. Set to 30 days: a device that was offline for a
+// few days must still find the delete's tombstone when it reconnects, else its stale localStorage
+// copy of a cleared row gets merged back (the "cleared rows reappear days later" bug). 30 days
+// covers any realistic offline gap; the tombstone map stays small (a few hundred short strings).
+const TOMB_TTL = 30*24*3600*1000;  // 30 days
+let TOMB = loadTomb();             // { log:{key:ts,…}, placed:{key:ts,…} }
+function loadTomb(){
+  try{const s=JSON.parse(localStorage.getItem('arbTomb'));if(s&&typeof s==='object')return {log:s.log||{},placed:s.placed||{}};}catch(e){}
+  return {log:{},placed:{}};
+}
+function saveTomb(){ try{localStorage.setItem('arbTomb',JSON.stringify(TOMB));}catch(e){} }
+function tombAdd(kind,key){ if(!TOMB[kind])TOMB[kind]={}; TOMB[kind][key]=Date.now(); }
+function tombPrune(){
+  const cut=Date.now()-TOMB_TTL;
+  ['log','placed'].forEach(k=>{ const m=TOMB[k]||{}; for(const key in m){ if(m[key]<cut) delete m[key]; } });
+}
+// stable identity for a placed-history row (mirrors logKey); `ts` is when it was placed.
+// DEV46: mutable history snapshots share one immutable first-leg anchor.
+// Never combine histories merely because event/amount/selection look alike.
+function placedLegacyKey(p){
+  if(!p||typeof p!=='object') return JSON.stringify(p);
+  return ['P', p.ts||'', p.day||'', String(p.ev||'').trim().toLowerCase(), p.mkt||'', p.line||'', p.sel||'', p.odds||''].join('¦');
+}
+function placedScope(p){return JSON.stringify([p.day,String(p.ev||'').trim().toLowerCase(),p.mkt]);}
+function placedLegKey(l){
+  return JSON.stringify([l.ts,l.line,l.sel,l.amt,l.odds,l.extra_leg_id||'']);
+}
+function placedValid(p){
+  return !!(p && typeof p.ev==='string' && p.ev.trim() && typeof p.day==='string' && p.day && ['hcp','ou'].includes(p.mkt) &&
+    Array.isArray(p.legs) && p.legs.length && typeof p.amt==='number' && Number.isFinite(p.amt) &&
+    p.legs.every(l=>l && typeof l.ts==='number' && Number.isFinite(l.ts) && l.ts>0 &&
+      typeof l.amt==='number' && Number.isFinite(l.amt) && l.amt>0 &&
+      typeof l.odds==='number' && Number.isFinite(l.odds) && l.odds>0 &&
+      (typeof l.line==='number'||typeof l.line==='string') && typeof l.sel==='string') &&
+    new Set(p.legs.map(placedLegKey)).size===p.legs.length &&
+    Math.abs(p.legs.reduce((n,l)=>n+l.amt,0)-p.amt)<1e-6);
+}
+function placedKey(p){
+  return placedValid(p) ? 'H46¦'+placedScope(p)+'¦'+placedLegKey(p.legs[0]) : placedLegacyKey(p);
+}
+function placedMerge(a,b,tomb){
+  const out=[],groups=new Map();tomb=tomb||{};
+  for(const raw of [...(a||[]),...(b||[])]){
+    if(!raw||typeof raw!=='object'){out.push(raw);continue;}
+    const p=JSON.parse(JSON.stringify(raw)),key=placedKey(p);
+    if((tomb[key]!=null && tomb[key]>=(p.ts||0)) ||
+       (tomb[placedLegacyKey(p)]!=null && tomb[placedLegacyKey(p)]>=(p.ts||0)))continue;
+    if(!placedValid(p)){if(!out.some(q=>JSON.stringify(q)===JSON.stringify(p)))out.push(p);continue;}
+    const prior=groups.get(key);
+    if(!prior){groups.set(key,p);out.push(p);continue;}
+    // A shared immutable first leg proves snapshot lineage. Preserve all unique
+    // increments; conflicting metadata for one leg is retained as separate rows.
+    const known=new Map(prior.legs.map(l=>[placedLegKey(l),l]));
+    const conflict=p.legs.some(l=>{const q=known.get(placedLegKey(l));return q &&
+      ['workflow_extra_id','receipt_ticket'].some(k=>q[k]!=null&&l[k]!=null&&String(q[k])!==String(l[k]));});
+    if(conflict){out.push(p);continue;}
+    for(const l of p.legs){const q=known.get(placedLegKey(l));if(q)Object.assign(q,l);else{prior.legs.push(l);known.set(placedLegKey(l),l);}}
+    // Anchor remains first even if a wall clock moved backwards. Tail order is
+    // deterministic so repeated pulls do not create endless dirty snapshots.
+    prior.legs=[prior.legs[0],...prior.legs.slice(1).sort((x,y)=>placedLegKey(x)<placedLegKey(y)?-1:placedLegKey(x)>placedLegKey(y)?1:0)];
+    const rank=x=>JSON.stringify([Number(x.ts)||0,x.lg||'',x.kick||'',x.line,x.sel,x.odds]);
+    const newer=(Number(p.ts)||0)>(Number(prior.ts)||0)||((Number(p.ts)||0)===(Number(prior.ts)||0)&&rank(p)>rank(prior))?p:prior;
+    prior.line=newer.line;prior.sel=newer.sel;prior.odds=newer.odds;
+    if(newer.lg)prior.lg=newer.lg;if(newer.kick)prior.kick=newer.kick;
+    prior.ts=Math.max(Number(prior.ts)||0,Number(p.ts)||0);
+    prior.amt=prior.legs.reduce((n,l)=>n+l.amt,0);
+  }
+  return out;
+}
+function placedBackup(raw){
+  try{if(localStorage.getItem('arbPlaced_DEV46_backup_v1')===null)localStorage.setItem('arbPlaced_DEV46_backup_v1',raw);}catch(e){throw new Error('Extra history backup failed; history unchanged');}
+}
+function placedNormalize(){
+  const next=placedMerge(PLACED,[],TOMB.placed||{});
+  if(JSON.stringify(next)!==JSON.stringify(PLACED)){
+    placedBackup(JSON.stringify(PLACED));PLACED=next;
+    localStorage.setItem('arbPlaced',JSON.stringify(PLACED));
+  }
+}
+function placedAmbiguous(ev,day,mkt){
+  if(PLACED.some(p=>!p||typeof p!=='object'||typeof p.ev!=='string'||!p.ev.trim()||typeof p.day!=='string'||!p.day||!['hcp','ou'].includes(p.mkt)))return true;
+  const e=(ev||'').trim().toLowerCase();
+  const rows=PLACED.filter(p=>p && p.day===day && String(p.ev||'').trim().toLowerCase()===e && p.mkt===mkt);
+  return rows.length>1 || rows.some(p=>!placedValid(p));
+}
+function downloadPlacedBackup(){
+  const raw=localStorage.getItem('arbPlaced_DEV46_backup_v1');
+  if(raw===null){flash('No Extra history repair backup on this browser');return;}
+  const url=URL.createObjectURL(new Blob([raw],{type:'application/json'}));
+  const a=document.createElement('a');a.href=url;a.download='ArbDesk_Extra_before_DEV46.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+
+// merge two row-lists into the union keyed by keyFn, dropping any key with a tombstone
+// (of kind `tombKind`) that is newer than the row's own timestamp (tsFn). Later-seen row
+// for a duplicate key wins (they're identical by construction, so it doesn't matter).
+function mergeRows(a, b, keyFn, tombKind, tsFn){
+  if(tombKind==='placed'){const next=placedMerge(a,b,TOMB.placed||{});if(JSON.stringify(next)!==JSON.stringify(a||[])||next.length<(a||[]).length+(b||[]).length)placedBackup(JSON.stringify({local:a||[],incoming:b||[],tomb:TOMB.placed||{}}));return next;}
+  const tomb = (TOMB[tombKind]||{});
+  const out = new Map();
+  [a||[], b||[]].forEach(list=> list.forEach(r=>{
+    const k=keyFn(r);
+    const dead = tomb[k]!=null && tomb[k] >= (tsFn(r)||0);
+    if(dead) return;                 // a delete newer than this row's creation → stays gone
+    if(!out.has(k)) out.set(k, r);
+  }));
+  return [...out.values()];
+}
+// ── LOCAL SNAPSHOT HISTORY (safety net, independent of cloud sync) ───────────
+// Every local change saves a timestamped snapshot of log + placed to localStorage.
+// Keeps the most recent SNAP_MAX. Lets you roll back if a device loses data (cache
+// cleared, device fault, a bad paste) — purely local, never touches the merge logic.
+const SNAP_KEY='arbSnaps';
+const SNAP_MAX=30;
+let SNAP_T=null;
+function snapshotNow(){
+  // debounced so a burst of changes writes one snapshot, not twenty
+  if(SNAP_T) clearTimeout(SNAP_T);
+  SNAP_T=setTimeout(()=>{
+    try{
+      const curLog=(typeof log!=='undefined'&&Array.isArray(log))?log:[];
+      const curPl =(Array.isArray(PLACED))?PLACED:[];
+      // skip an empty snapshot right after load (nothing to protect yet)
+      if(!curLog.length && !curPl.length) return;
+      let arr=[]; try{arr=JSON.parse(localStorage.getItem(SNAP_KEY))||[];}catch(_){ arr=[]; }
+      if(!Array.isArray(arr)) arr=[];
+      const snap={ ts:Date.now(), log:JSON.parse(JSON.stringify(curLog)), placed:JSON.parse(JSON.stringify(curPl)) };
+      // de-dupe: if identical to the newest snapshot's contents, don't add a new one
+      const last=arr[0];
+      const sig=JSON.stringify([snap.log,snap.placed]);
+      if(last && JSON.stringify([last.log,last.placed])===sig) return;
+      arr.unshift(snap);
+      if(arr.length>SNAP_MAX) arr=arr.slice(0,SNAP_MAX);
+      localStorage.setItem(SNAP_KEY, JSON.stringify(arr));
+    }catch(_){ /* storage full / disabled — safety net is best-effort */ }
+  }, 800);
+}
+function loadSnaps(){ try{const a=JSON.parse(localStorage.getItem(SNAP_KEY));return Array.isArray(a)?a:[];}catch(_){return [];} }
+function openBackups(){
+  const arr=loadSnaps();
+  let ov=$('backupOv');
+  if(!ov){
+    ov=document.createElement('div'); ov.id='backupOv';
+    ov.style.cssText='position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:16px';
+    ov.addEventListener('click',e=>{ if(e.target===ov) ov.style.display='none'; });
+    document.body.appendChild(ov);
+  }
+  const rows = arr.length ? arr.map((s,i)=>{
+    const d=new Date(s.ts);
+    const when=d.toLocaleString('en-GB',{hour12:false}).replace(',','');
+    const legs=(s.log||[]).length, pl=(s.placed||[]).length;
+    return '<div style="display:flex;align-items:center;gap:10px;padding:9px 4px;border-bottom:1px solid rgba(128,128,128,.25)">'
+      +'<div style="flex:1;min-width:0"><div style="font-size:13px">'+when+'</div>'
+      +'<div style="font-size:11px;color:var(--dim)">'+legs+' log legs · '+pl+' placed</div></div>'
+      +'<button onclick="restoreSnap('+i+')" style="padding:5px 12px;border:none;border-radius:6px;background:var(--green,#2e7d32);color:#fff;font-family:inherit;font-size:12px;cursor:pointer">Restore</button>'
+      +'</div>';
+  }).join('') : '<div style="padding:18px 4px;color:var(--dim);font-size:13px">No backups yet — they start saving as you add records.</div>';
+  ov.innerHTML='<div style="background:var(--bg,#1c2128);color:var(--fg,#e6edf3);max-width:460px;width:100%;max-height:80vh;overflow:auto;border-radius:12px;padding:16px;box-shadow:0 8px 30px rgba(0,0,0,.5);font-family:\'Space Mono\',monospace">'
+    +'<div style="display:flex;align-items:center;margin-bottom:10px"><b style="font-size:15px;flex:1">🕑 Local backups</b>'
+    +'<button onclick="$(\'backupOv\').style.display=\'none\'" style="border:none;background:transparent;color:var(--dim);font-size:20px;cursor:pointer;line-height:1">✕</button></div>'
+    +'<div style="font-size:11px;color:var(--dim);margin-bottom:8px">Restoring merges a snapshot back into this device, then syncs it up. It can only recover rows — it never deletes.</div>'
+    +rows+'</div>';
+  ov.style.display='flex';
+}
+function restoreSnap(i){
+  const arr=loadSnaps(); const s=arr[i]; if(!s) return;
+  const legs=(s.log||[]).length, pl=(s.placed||[]).length;
+  if(!confirm('Restore this backup?\n\n'+legs+' log legs + '+pl+' placed rows will be MERGED back in (nothing is deleted).')) return;
+  // A deliberate restore means "bring these rows back" — so clear any tombstones covering the
+  // snapshot's own rows first, otherwise a prior delete would silently block the recovery.
+  // (Tombstones for OTHER rows are untouched, so unrelated deletes still hold.)
+  if(Array.isArray(s.log)) s.log.forEach(r=>{ const k=logKey(r); if(TOMB.log) delete TOMB.log[k]; });
+  if(Array.isArray(s.placed)) s.placed.forEach(p=>{ const k=placedKey(p); if(TOMB.placed){delete TOMB.placed[k];delete TOMB.placed[placedLegacyKey(p)];} });
+  saveTomb();
+  // merge the snapshot's rows into current state (union), then sync up
+  if(Array.isArray(s.log) && typeof log!=='undefined'){
+    const m=mergeRows(log, s.log, logKey, 'log', r=>r.placed); log.length=0; m.forEach(x=>log.push(x)); saveLog();
+  }
+  if(Array.isArray(s.placed)){
+    PLACED=mergeRows(PLACED, s.placed, placedKey, 'placed', r=>r.ts); try{localStorage.setItem('arbPlaced',JSON.stringify(PLACED));}catch(_){}
+  }
+  if(typeof render==='function') render();
+  if(typeof renderPlaced==='function') renderPlaced();
+  const ov=$('backupOv'); if(ov) ov.style.display='none';
+  syncPush();
+  if(typeof flash==='function') flash('restored backup — '+legs+' log + '+pl+' placed merged in');
+}
+// ── FIREBASE SYNC (cross-device) ─────────────────────────────────────────────
+// Stores all state under one secret path in a Realtime Database. No SDK/login — the
+// "secret path" is the only guard (deterrent, not strong security; fine for a personal log).
+// On load, the cloud copy wins (every device pulls the shared state). Saves push (debounced).
+const SYNC_URL='https://arb-desk-default-rtdb.asia-southeast1.firebasedatabase.app';
+const SYNC_PATH='arbdesk_9394_a7x2';
+const SYNC_ENDPOINT=SYNC_URL+'/'+SYNC_PATH+'.json';
+// the DB rules require auth, so REST calls must carry the signed-in user's ID token as ?auth=<token>
+// DEV31: small revision reads; full snapshots retain the existing data string format.
+async function syncAuthedEndpoint(part){
+  const endpoint=part==='_rev' ? SYNC_URL+'/'+SYNC_PATH+'/_rev.json' : SYNC_ENDPOINT;
+  try{
+    const u=(window.firebase && firebase.auth) ? firebase.auth().currentUser : null;
+    if(u){const tok=await u.getIdToken();return endpoint+'?auth='+encodeURIComponent(tok);}
+  }catch(e){}
+  return endpoint;
+}
+let SYNC_ON=true, SYNC_TIMER=null;
+let SYNC_DIRTY=false, LAST_CLOUD_TS=0;
+let SYNC_CHANGE_SEQ=0, SYNC_WRITE=null, SYNC_PULL=null;
+let SYNC_REV_KNOWN=false, LAST_SYNC_REV=null, LAST_SYNC_BODY='';
+let SYNC_POLL=null, SYNC_POLL_BUSY=false, SYNC_LAST_POLL=0, SYNC_LAST_FULL=0;
+let SYNC_FAILURES=0, SYNC_NEXT_POLL=0;
+function setSyncStatus(s){const el=$('syncStatus');if(el)el.textContent=s;}
+function syncSnapshot(){
+  const raw={placed:PLACED,cfg:CFG,rules:RULES,edge:EDGE_RULES,staking:STAKING,
+    theme:(function(){try{return localStorage.getItem('arbTheme')||'warmlight';}catch(e){return 'warmlight';}})(),
+    log:(typeof log!=='undefined'?log:[]),tomb:TOMB,_ts:Date.now()};
+  return JSON.parse(JSON.stringify(raw,(k,v)=>v===undefined ? null : typeof v==='number'&&!isFinite(v) ? null : v));
+}
+function syncRevision(){
+  if(globalThis.crypto && typeof crypto.randomUUID==='function')return crypto.randomUUID();
+  if(!globalThis.crypto || typeof crypto.getRandomValues!=='function')throw new Error('revision unavailable');
+  return Array.from(crypto.getRandomValues(new Uint32Array(4)),n=>n.toString(16).padStart(8,'0')).join('');
+}
+function syncWrapForCloud(){return {data:JSON.stringify(syncSnapshot()),_rev:syncRevision()};}
+function syncUnwrapFromCloud(d){
+  if(d && typeof d==='object' && typeof d.data==='string'){try{return JSON.parse(d.data);}catch(e){return null;}}
+  return d && typeof d==='object' ? d : null;
+}
+function syncValidate(raw){
+  if(raw===null)return null;
+  const d=syncUnwrapFromCloud(raw);
+  if(!d || typeof d!=='object' || Array.isArray(d))throw new Error('cloud data unreadable');
+  const keys=['placed','cfg','rules','edge','staking','theme','log','tomb','_ts'];
+  if(Object.keys(d).length && !keys.some(k=>Object.prototype.hasOwnProperty.call(d,k)))throw new Error('cloud format unknown');
+  for(const k of ['placed','log','rules','edge'])if(d[k]!=null && !Array.isArray(d[k]))throw new Error('cloud array invalid');
+  return d;
+}
+function syncRemember(raw,d){
+  const rev=raw && typeof raw._rev==='string' && raw._rev.length<=160 ? raw._rev : null;
+  LAST_SYNC_REV=rev;SYNC_REV_KNOWN=true;LAST_SYNC_BODY=JSON.stringify(raw);
+  LAST_CLOUD_TS=d && Number.isFinite(d._ts) ? d._ts : 0;SYNC_LAST_FULL=Date.now();
+}
+async function syncFetch(url,opts){
+  const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),12000);
+  try{const res=await fetch(url,{...opts,signal:ctl.signal});const body=await res.text();return new Response(res.status===204 ? null : body,{status:res.status,statusText:res.statusText,headers:res.headers});}finally{clearTimeout(timer);}
+}
+function syncFailed(stage,e){
+  // Do not put URLs/tokens/response bodies in the UI or console.
+  const code=e && Number.isInteger(e.syncStatus) ? ' HTTP '+e.syncStatus : e && e.name==='AbortError' ? ' timeout' : '';
+  SYNC_ON=false;setSyncStatus('offline ('+stage+code+')');
+  if(SYNC_DIRTY)syncWarn(true);
+}
+function syncHTTP(res,stage){if(!res.ok){const e=new Error(stage);e.syncStatus=res.status;throw e;}}
+function syncPush(){
+  if(ARBDESK_READONLY)return;
+  SYNC_DIRTY=true;SYNC_CHANGE_SEQ++;setSyncStatus('local changes pending');
+  if(SYNC_TIMER)clearTimeout(SYNC_TIMER);
+  SYNC_TIMER=setTimeout(()=>{SYNC_TIMER=null;syncPushNow(0);},1200);
+}
+async function syncPushNow(attempt){
+  if(ARBDESK_READONLY)return false;
+  if(SYNC_WRITE)return SYNC_WRITE;
+  if(SYNC_TIMER){clearTimeout(SYNC_TIMER);SYNC_TIMER=null;}
+  SYNC_DIRTY=true;
+  SYNC_WRITE=(async()=>{
+    if(SYNC_PULL)await SYNC_PULL;
+    for(let n=0;n<4;n++){
+      try{
+        setSyncStatus(n ? 'syncing… (retry '+n+')' : 'syncing…');
+        const rr=await syncFetch(await syncAuthedEndpoint(),{cache:'no-store',headers:{'X-Firebase-ETag':'true'}});
+        syncHTTP(rr,'pre-read');
+        const etag=rr.headers.get('ETag');if(!etag)throw new Error('missing cloud ETag; write refused');
+        const raw=await rr.json(),cloud=syncValidate(raw);
+        if(cloud){
+          const ct=cloud.tomb||{};
+          ['log','placed'].forEach(kind=>{const m=ct[kind]||{};if(!TOMB[kind])TOMB[kind]={};for(const k in m)if(!(TOMB[kind][k]>=m[k]))TOMB[kind][k]=m[k];});
+          tombPrune();saveTomb();
+          const ml=mergeRows(log,cloud.log||[],logKey,'log',r=>r.placed);
+          const mp=mergeRows(PLACED,cloud.placed||[],placedKey,'placed',r=>r.ts);
+          log.length=0;ml.forEach(x=>log.push(x));saveLog();PLACED=mp;
+          try{localStorage.setItem('arbPlaced',JSON.stringify(PLACED));}catch(e){}
+          if(typeof render==='function')render();if(typeof renderPlaced==='function')renderPlaced();
+        }
+        const seq=SYNC_CHANGE_SEQ,packet=syncWrapForCloud();
+        const writeURL=await syncAuthedEndpoint();
+        const res=await syncFetch(writeURL,{method:'PUT',headers:{'Content-Type':'application/json','if-match':etag},body:JSON.stringify(packet)});
+        if(res.status===412){if(n===3)throw new Error('concurrent writes; retry later');continue;}
+        syncHTTP(res,'write');
+        syncRemember(packet,JSON.parse(packet.data));SYNC_ON=true;SYNC_FAILURES=0;SYNC_NEXT_POLL=0;
+        if(seq===SYNC_CHANGE_SEQ){SYNC_DIRTY=false;setSyncStatus('synced ✓');syncWarn(false);}
+        else {setSyncStatus('local changes pending');if(SYNC_TIMER)clearTimeout(SYNC_TIMER);SYNC_TIMER=setTimeout(()=>{SYNC_TIMER=null;syncPushNow(0);},1200);}
+        startSyncPoll();return true;
+      }catch(e){
+        syncFailed('write',e);
+        if(n<3){setSyncStatus('sync failed — retrying…');await new Promise(r=>setTimeout(r,2000*Math.pow(2,n)));}
+      }
+    }
+    SYNC_DIRTY=true;setSyncStatus('⚠ NOT SYNCED');syncWarn(true);return false;
+  })();
+  try{return await SYNC_WRITE;}finally{SYNC_WRITE=null;}
+}
+
+function syncWarn(show){
+  let el=$('syncWarnBar');
+  if(!el){
+    el=document.createElement('div');
+    el.id='syncWarnBar';
+    el.style.cssText='position:fixed;left:0;right:0;bottom:0;z-index:9998;background:#c1352d;color:#fff;font-family:\'Space Mono\',monospace;font-size:13px;padding:10px 14px;text-align:center;box-shadow:0 -2px 8px rgba(0,0,0,.3)';
+    document.body.appendChild(el);
+  }
+  el.innerHTML='⚠ Your latest changes are saved on this device but NOT synced to the cloud. '
+    +'<button onclick="syncRetry()" style="margin-left:8px;padding:3px 10px;border:none;border-radius:5px;background:#fff;color:#c1352d;font-family:inherit;font-weight:700;cursor:pointer">↻ Retry sync</button>';
+  el.style.display = show ? 'block' : 'none';
+}
+
+function syncRetry(){if(ARBDESK_READONLY)return;SYNC_DIRTY=true;syncPushNow(0);}
+// Compare normalized JSON content; row order and map insertion order are not edits.
+// Preserve duplicate counts, all row fields and nested-array order. Never mutate UI arrays.
+function syncCanonical(value){
+  const clean=JSON.parse(JSON.stringify(value,(k,v)=>v===undefined ? null : typeof v==='number'&&!isFinite(v) ? null : v));
+  const encode=v=>Array.isArray(v) ? '['+v.map(encode).join(',')+']' : v && typeof v==='object' ? '{'+Object.keys(v).sort().map(k=>JSON.stringify(k)+':'+encode(v[k])).join(',')+'}' : JSON.stringify(v);
+  return encode(clean);
+}
+function syncRowsCanonical(rows){return JSON.stringify((rows||[]).map(syncCanonical).sort());}
+function syncHasLocalChanges(cloud){
+  return syncRowsCanonical(log)!==syncRowsCanonical(cloud.log||[]) || syncRowsCanonical(PLACED)!==syncRowsCanonical(cloud.placed||[]) || syncCanonical(TOMB)!==syncCanonical(cloud.tomb||{log:{},placed:{}});
+}
+async function syncPull(){
+  if(SYNC_PULL)return SYNC_PULL;
+  if(SYNC_WRITE)return SYNC_WRITE;
+  if(SYNC_DIRTY && !ARBDESK_READONLY)return syncPushNow(0);
+  SYNC_PULL=(async()=>{
+    try{
+      setSyncStatus('loading…');
+      const res=await syncFetch(await syncAuthedEndpoint(),{cache:'no-store'});syncHTTP(res,'read');
+      const raw=await res.json(),d=syncValidate(raw);
+      // A local edit may have occurred while the full read was in flight.
+      if(SYNC_DIRTY){setSyncStatus('local changes pending');return false;}
+      if(!d || !Object.keys(d).length){
+        syncRemember(raw,d);
+        if(ARBDESK_READONLY){SYNC_ON=true;setSyncStatus('synced ✓');startSyncPoll();return true;}
+        // Seed through the same ETag-protected merge/write path after releasing the pull.
+        syncPush();setSyncStatus('seeding…');return false;
+      }
+      applyCloud(d);syncRemember(raw,d);SYNC_ON=true;SYNC_FAILURES=0;SYNC_NEXT_POLL=0;
+      const changed=syncHasLocalChanges(d);
+      if(!ARBDESK_READONLY && changed){syncPush();setSyncStatus('local changes pending');}
+      else {setSyncStatus('synced ✓');syncWarn(false);}
+      startSyncPoll();return !SYNC_DIRTY;
+    }catch(e){syncFailed('read',e);SYNC_NEXT_POLL=Date.now()+10000;startSyncPoll();return false;}
+  })();
+  try{return await SYNC_PULL;}finally{SYNC_PULL=null;}
+}
+
+function applyCloud(d){
+  // absorb the cloud's tombstones first, so a delete made on another device is remembered
+  // here and this device won't re-push the deleted row back up.
+  if(d.tomb && typeof d.tomb==='object'){
+    ['log','placed'].forEach(kind=>{ const m=d.tomb[kind]||{}; if(!TOMB[kind])TOMB[kind]={};
+      for(const key in m){ if(!(TOMB[kind][key]>=m[key])) TOMB[kind][key]=m[key]; } });
+    tombPrune(); saveTomb();
+  }
+  // rows: union local ∪ cloud minus tombstones. The poll only calls applyCloud when the
+  // cloud is newer, but merging (not overwriting) means a row this device added microseconds
+  // ago — not yet in this cloud snapshot — is preserved rather than wiped.
+  if(Array.isArray(d.placed)){ PLACED=mergeRows(PLACED, d.placed, placedKey, 'placed', r=>r.ts); localStorage.setItem('arbPlaced',JSON.stringify(PLACED)); }
+  if(d.cfg){ CFG=d.cfg; localStorage.setItem('arbCfg',JSON.stringify(CFG)); }
+  if(Array.isArray(d.rules)){ RULES=d.rules; localStorage.setItem('arbRules',JSON.stringify(RULES)); }
+  if(Array.isArray(d.edge)){ EDGE_RULES=d.edge; localStorage.setItem('arbEdge',JSON.stringify(EDGE_RULES)); }
+  if(d.staking){ STAKING={...STAKING_DEFAULTS,...d.staking}; localStorage.setItem('arbStaking',JSON.stringify(STAKING)); }
+  if(d.theme){ try{localStorage.setItem('arbTheme',d.theme); applyTheme(d.theme);}catch(e){} }
+  if(Array.isArray(d.log) && typeof log!=='undefined'){ const m=mergeRows(log, d.log, logKey, 'log', r=>r.placed); log.length=0; m.forEach(x=>log.push(x)); saveLog(); }
+  if(typeof renderCfg==='function') renderCfg();
+  if(typeof renderRules==='function') renderRules();
+  if(typeof renderEdge==='function') renderEdge();
+  if(typeof renderStaking==='function') renderStaking();
+  if(typeof renderPlaced==='function') renderPlaced();
+  if(typeof render==='function') render();
+  if(typeof syncDropdowns==='function') syncDropdowns();
+}
+
+// Active pages check only a tiny revision every5s. Hidden pages use60s.
+// Old clients remove _rev with their legacy PUT: detect that transition immediately,
+// then use at most one full compatibility read per60s until a versioned writer saves.
+async function syncPollOnce(force){
+  if(SYNC_POLL_BUSY || SYNC_WRITE || SYNC_PULL || SYNC_DIRTY || !ARBDESK_USER || !CLOCK_OK)return false;
+  const now=Date.now(),interval=document.hidden ? 60000 : 5000;
+  if(now<SYNC_NEXT_POLL || (!force && now-SYNC_LAST_POLL<interval))return false;
+  SYNC_LAST_POLL=now;SYNC_POLL_BUSY=true;
+  try{
+    const res=await syncFetch(await syncAuthedEndpoint('_rev'),{cache:'no-store'});syncHTTP(res,'version');
+    const rev=await res.json();
+    if(rev!==null && (typeof rev!=='string' || !rev || rev.length>160))throw new Error('invalid version');
+    if(SYNC_DIRTY || SYNC_WRITE || SYNC_PULL)return false;
+    if(!SYNC_REV_KNOWN || rev!==LAST_SYNC_REV || (rev===null && now-SYNC_LAST_FULL>=60000)){
+      const ok=await syncPull();if(!ok && !SYNC_DIRTY)throw new Error('snapshot read unavailable');
+    }
+    else if(!SYNC_DIRTY){SYNC_ON=true;setSyncStatus('synced ✓');}
+    SYNC_FAILURES=0;SYNC_NEXT_POLL=0;return true;
+  }catch(e){
+    SYNC_FAILURES=Math.min(SYNC_FAILURES+1,5);SYNC_NEXT_POLL=Date.now()+Math.min(120000,5000*Math.pow(2,SYNC_FAILURES));
+    syncFailed('version',e);return false;
+  }finally{SYNC_POLL_BUSY=false;}
+}
+function startSyncPoll(){
+  if(SYNC_POLL)return;
+  SYNC_POLL=setInterval(()=>{syncPollOnce(false);},5000);
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)syncPollOnce(true);});
+}
+
+// ── NETWORK TIME SYNC ────────────────────────────────────────────────────────
+// The tool is hosted online (GitHub Pages) and must decide expiry against accurate time,
+// not a possibly-wrong device clock. On each load we read the server's HTTP `Date` header
+// (a HEAD request to our own origin — no CORS, as reliable as the hosting) and compute the
+// offset between server time and the device clock. Until this succeeds we do NOT prune
+// (bets stay visible) and show a warning, so a failed sync can never remove a live bet.
+let CLOCK_OFFSET=0;     // ms to add to Date.now() to get accurate (server) time
+let CLOCK_OK=false;     // has a sync succeeded this session?
+let CLOCK_SYNCING=false;// currently attempting a network sync (for the lock-screen status)
+let CLOCK_ERR='';       // last sync failure reason (for diagnostics on the lock screen)
+function nowAccurate(){ return Date.now()+CLOCK_OFFSET; }
+async function syncClock(){
+  if(CLOCK_SYNCING)return;
+  CLOCK_SYNCING=true; CLOCK_ERR=''; if(typeof renderLockClock==='function') renderLockClock();
+  const errs=[];
+  // helper: fetch with a timeout so a dead source can't hang the UI for 30-40s
+  const fetchT = (url, opts, ms)=> Promise.race([
+    fetch(url, opts),
+    new Promise((_,rej)=> setTimeout(()=> rej(new Error('timeout')), ms||6000))
+  ]);
+  // ── Attempt 1: SAME-ORIGIN Date header. Same-origin responses expose all headers to JS
+  //    (the CORS header-hiding that breaks cross-origin does NOT apply here), and it's on
+  //    your own server so it's always reachable with a valid cert. Plain GET, no fancy opts. ──
+  const origin = (location.origin && location.origin.startsWith('http')) ? location.origin : null;
+  if(origin){
+    const selfUrl = location.href.split('#')[0].split('?')[0] + '?_t=' + Date.now();
+    try{
+      const res = await fetchT(selfUrl, {cache:'no-store'}, 6000);
+      const d = res.headers.get('date');
+      const ms = d ? Date.parse(d) : NaN;
+      if(isNaN(ms)) throw new Error('same-origin: no Date header (status '+res.status+')');
+      CLOCK_OFFSET = ms - Date.now();
+      CLOCK_OK = true; CLOCK_SYNCING=false; CLOCK_ERR='';
+      onClockConfirmed(); return;
+    }catch(e){ errs.push('same-origin: '+((e&&e.message)?e.message:String(e))); }
+  }
+  // ── Attempt 2: timeapi.io (JSON body), with a 6s timeout so it can't hang. ──
+  try{
+    const res = await fetchT('https://timeapi.io/api/time/current/zone?timeZone=UTC', {cache:'no-store'}, 6000);
+    if(!res.ok) throw new Error('status '+res.status);
+    const j = await res.json();
+    const ms = j.dateTime ? Date.parse(j.dateTime+'Z') : NaN;
+    if(isNaN(ms)) throw new Error('unparseable '+JSON.stringify(j.dateTime));
+    CLOCK_OFFSET = ms - Date.now();
+    CLOCK_OK = true; CLOCK_SYNCING=false; CLOCK_ERR='';
+    onClockConfirmed(); return;
+  }catch(e){ errs.push('timeapi.io: '+((e&&e.message)?e.message:String(e))); }
+  // all failed → device-clock fallback (user confirms/corrects). Never prunes until confirmed.
+  CLOCK_OK = false; CLOCK_SYNCING=false; CLOCK_ERR = errs.join(' | ');
+  updateClockBanner();
+  if(typeof renderLockClock==='function') renderLockClock();
+  renderPlaced();
+}
+let PRUNE_TIMER=null;
+// re-check expiry once a minute so bets clear on their own while the page sits idle.
+// only re-renders when something actually expired, to avoid disrupting the UI needlessly.
+function startPruneTimer(){
+  if(PRUNE_TIMER) return;                 // already running
+  PRUNE_TIMER = setInterval(()=>{
+    if(!CLOCK_OK) return;
+    const before = PLACED.length;
+    prunePlaced();
+    if(PLACED.length !== before) renderPlaced();   // redraw only if a bet was removed
+  }, 60000);                              // every 60s
+}
+// Clock verification happens on the lock screen (you can't unlock until CLOCK_OK is true),
+// so by the time the tool is open the clock is always confirmed. This banner therefore just
+// stays hidden; it's kept as a no-op so the various updateClockBanner() calls remain valid.
+function updateClockBanner(){
+  const el=$('clockWarn'); if(!el) return;
+  el.style.display='none'; el.innerHTML='';
+}
+// drop entries whose kickoff has passed — but ONLY once network time is confirmed.
+// if the clock isn't verified yet (or sync failed), we keep everything so a live bet is never removed.
+function prunePlaced(){
+  if(!CLOCK_OK) return;                 // time not confirmed → do not prune
+  // grace margin: only prune a bet once it's comfortably past KO, so slight clock/offset
+  // drift between devices can't prune (and then propagate-delete) a bet still live elsewhere.
+  const PRUNE_GRACE = 10*60*1000;       // 10 min
+  const cut = nowAccurate() - PRUNE_GRACE;
+  const before=PLACED.length;
+  const kept=[], removed=[];
+  PLACED.forEach(p=>{ if(!p || typeof p!=='object' || !p.kick || p.kick>cut) kept.push(p); else removed.push(p); });
+  if(removed.length){
+    removed.forEach(p=>tombAdd('placed',placedKey(p)));   // tombstone so merge won't resurrect
+    PLACED=kept; saveTomb(); savePlaced();
+  }
+}
+// find an existing placed entry matching event+day+market-type (line-agnostic)
+function placedMatch(ev,day,mkt){
+  if(!ev||!day||!mkt) return null;
+  placedNormalize();
+  const e=ev.trim().toLowerCase();
+  return PLACED.find(p=> p && p.day===day && String(p.ev||'').trim().toLowerCase()===e && p.mkt===mkt ) || null;
+}
+// record an extra bet as placed (called when logging via Only-extra / Add-all)
+// accumulates each placement as a "leg"; the record's amt is the SUM of all legs' stakes.
+function recordPlaced(ev,day,mkt,line,kick,amt,sel,odds,lg){
+  if(!ev||!day||!mkt) throw new Error('Extra history context missing');
+  placedNormalize();
+  if(placedAmbiguous(ev,day,mkt))throw new Error('Extra history needs review; no Extra added');
+  const leg={ extra_leg_id:syncRevision(), line:(line!=null?line:''), sel:(sel!=null?sel:''), amt:(amt!=null?Number(amt):null), odds:(odds!=null?odds:null), ts:Date.now() };
+  const sumLegs=(legs)=> legs.reduce((t,l)=> t+(l.amt!=null?Number(l.amt):0), 0);
+  const existing=placedMatch(ev,day,mkt);
+  if(existing){
+    // migrate an old single-bet record into the legs shape on first re-record
+    if(!Array.isArray(existing.legs)){
+      existing.legs = (existing.amt!=null||existing.sel||existing.line!=='')
+        ? [{ line:existing.line||'', sel:existing.sel||'', amt:(existing.amt!=null?Number(existing.amt):null), odds:(existing.odds!=null?existing.odds:null), ts:existing.ts||Date.now() }]
+        : [];
+    }
+    existing.legs.push(leg);
+    // top-level fields: line/sel/odds reflect the latest leg (for the warning); amt = summed total
+    existing.line=leg.line; existing.sel=leg.sel; existing.odds=leg.odds;
+    existing.amt=sumLegs(existing.legs);
+    if(lg!=null&&lg!=='') existing.lg=lg;
+    existing.ts=Date.now();
+    if(kick) existing.kick=kick;
+    savePlaced(); renderPlaced();
+    return;
+  }
+  PLACED.push({ev,day,mkt,line:leg.line,kick:kick||null,amt:(leg.amt!=null?leg.amt:null),sel:leg.sel,odds:leg.odds,lg:(lg!=null?lg:''),legs:[leg],ts:Date.now()});
+  savePlaced();
+  renderPlaced();
+}
+function removePlaced(i){ if(ARBDESK_READONLY) return; const p=PLACED[i]; if(p)tombAdd('placed',placedKey(p)); PLACED.splice(i,1); saveTomb(); savePlaced(); renderPlaced(); calc(); flash('removed from placed history'); }
+let PLACED_OPEN={};  // {originalIndex: true} — which rows have "show more" expanded
+function togglePlacedMore(i){ PLACED_OPEN[i]=!PLACED_OPEN[i]; renderPlaced(); }
+// does a selection string look like the away/plus side? (used only to flag mixed directions, not to compute risk)
+function legDir(sel){ sel=(sel||''); if(/客|away/i.test(sel)||/\+\s*\d/.test(sel)) return '+'; if(/主|home/i.test(sel)||/-\s*\d/.test(sel)) return '-'; return '?'; }
+// derive over/under from a totals selection text (大/over vs 小/under); returns '' if unknown
+function ouLabel(sel){ sel=(sel||''); if(/大|over|\bo\b/i.test(sel)) return 'over'; if(/小|under|\bu\b/i.test(sel)) return 'under'; return ''; }
+function renderPlaced(){
+  placedNormalize();
+  prunePlaced();
+  const box=$('placedList'); if(!box) return;
+  if(!PLACED.length){ box.innerHTML='<div class="note" style="margin:0">nothing placed yet</div>'; const t=$('placedTotal'); if(t)t.innerHTML=''; return; }
+  // display sorted by kickoff (soonest first); entries without a KO sink to the bottom.
+  // keep the original array index so remove() still targets the right entry.
+  const uncertain=PLACED.some(p=>!p||typeof p!=='object'||placedAmbiguous(p.ev,p.day,p.mkt));
+  const historyWarning=uncertain?'<div class="note" style="color:#c1352d">Extra 历史需要核对：部分记录无法确认是否重复，已保留原记录；相关场次暂停新增 Extra。普通 arb 不受影响。</div>':'';
+  const rows = PLACED.map((p,i)=>({p,i})).filter(({p})=>p&&typeof p==='object')
+    .sort((a,b)=>{
+      const ka=a.p.kick?+new Date(a.p.kick):Infinity, kb=b.p.kick?+new Date(b.p.kick):Infinity;
+      return ka-kb;
+    });
+  box.innerHTML = (localStorage.getItem('arbPlaced_DEV46_backup_v1')!==null?'<button class="btn-ghost" onclick="downloadPlacedBackup()">下载修复前 Extra 历史</button>':'')+historyWarning+rows.map(({p,i})=>{
+    // show KO in HKT (matches the alert) regardless of the viewer's timezone
+    const ko = p.kick ? new Date(p.kick).toLocaleString([], {month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',timeZone:'Asia/Hong_Kong'})+' HKT' : '';
+    const lgPre = (p.lg&&p.lg!=='') ? '<span style="color:var(--acc)">'+p.lg+'</span> · ' : '';
+    // full detail formatter: "3,000 Benin Women U20 +1.75 @ 1.08"
+    // selection already carries the line; for totals prefix over/under if the sel doesn't already say it.
+    const fmtDetail=(amt, sel, odds, mkt, line)=>{
+      let selTxt = (sel&&sel!=='') ? sel : ((mkt==='ou'?'total':'handicap')+' '+(line!=null?line:''));
+      if(mkt==='ou'){ const ou=ouLabel(sel); if(ou && !/over|under|大|小/i.test(selTxt)) selTxt = ou+' '+selTxt; }
+      const a = (amt!=null&&amt!=='') ? Number(amt).toLocaleString() : '—';
+      const o = (odds!=null&&odds!=='') ? (' @ '+odds) : '';
+      return '<b style="color:#d29922">'+a+'</b> '+selTxt+o;
+    };
+    // legs list (only present on records created/updated after this feature)
+    const legs = Array.isArray(p.legs) ? p.legs : [];
+    const distinctLines = [...new Set(legs.map(l=>String(l.line)))];
+    const mixed = new Set(legs.map(l=>legDir(l.sel)).filter(d=>d!=='?')).size>1;
+    // show the expander when there's more than one leg AND either the lines differ or the directions are mixed
+    const multi = legs.length>1 && (distinctLines.length>1 || mixed);
+    const mixFlag = mixed ? ' <span style="color:#f85149" title="bets on opposite sides — check exposure manually">⚠ mixed sides</span>' : '';
+    let moreBtn='', moreBody='';
+    if(multi){
+      const open=!!PLACED_OPEN[i];
+      moreBtn = '<button class="btn-ghost" style="padding:3px 9px;font-size:11px" onclick="togglePlacedMore('+i+')">'+(open?'hide':'show '+legs.length)+'</button>';
+      if(open){
+        moreBody = '<div style="margin-top:5px;padding-left:10px;border-left:2px solid var(--line);color:var(--dim);font-size:11px">'
+          + legs.map(l=> '• '+fmtDetail(l.amt, l.sel, l.odds, p.mkt, l.line)).join('<br>')
+          + '</div>';
+      }
+    }
+    // Line 1: KO · league · event ......... [remove]
+    // Line 2: stake + selection + line + odds ......... [show more]
+    return '<div style="padding:7px 9px;border:1px solid var(--line);border-radius:7px;margin-bottom:5px;font-family:\'Space Mono\',monospace;font-size:12px">'
+      +  '<div style="display:flex;align-items:flex-start;gap:8px">'
+      +    '<span style="flex:1;min-width:0">'+(ko?'<span style="color:var(--dim)">'+ko+'</span> · ':'')+lgPre+'<b>'+(p.ev||'?')+'</b></span>'
+      +    '<button class="btn-ghost" style="padding:3px 9px" onclick="removePlaced('+i+')">remove</button>'
+      +  '</div>'
+      +  '<div style="display:flex;align-items:flex-start;gap:8px;margin-top:4px">'
+      +    '<span style="flex:1;min-width:0">'+fmtDetail(p.amt, p.sel, p.odds, p.mkt, p.line)+mixFlag+'</span>'
+      +    (moreBtn||'')
+      +  '</div>'
+      +  moreBody
+      +'</div>';
+  }).join('');
+  // total across all placed records (sum of stakes) — shown on the title line, right-aligned
+  const grand = PLACED.reduce((t,p)=> t+(p&&p.amt!=null?Number(p.amt):0), 0);
+  const totEl=$('placedTotal');
+  if(totEl) totEl.innerHTML = uncertain ? '累计金额待核对' : grand>0 ? ('Σ '+'<span style="color:#d29922">'+grand.toLocaleString()+'</span>') : '';
+}
+function renderStaking(){
+  if($('stkKelly'))    $('stkKelly').value    = STAKING.kelly;
+  if($('stkBankroll')) $('stkBankroll').value = STAKING.bankroll;
+  if($('stkFloor'))    $('stkFloor').value    = ((STAKING.floor!=null?STAKING.floor:0.01)*100).toFixed(2);
+  if($('stkLevel'))      $('stkLevel').checked     = !!STAKING.level;
+  if($('stkLevelStake')) $('stkLevelStake').value  = (STAKING.levelStake!=null?STAKING.levelStake:1000);
+}
+function setStaking(k,v){
+  // boolean toggle handled before the numeric parse
+  if(k==='level'){ STAKING.level = !!v; saveStaking(); if(typeof calc==='function') calc(); return; }
+  v=parseFloat(v);
+  if(isNaN(v)){renderStaking();return;}
+  if(k==='kelly')            STAKING.kelly=v;
+  else if(k==='bankroll')    STAKING.bankroll=v;
+  else if(k==='floor')       STAKING.floor=v/100;
+  else if(k==='levelStake')  STAKING.levelStake=(v>0?v:0);
+  saveStaking();
+  if(typeof calc==='function') calc();  // refresh the extra-stake line
+}
+
+function toggleCfg(){
+  const p=$('cfgPanel'),t=$('cfgToggle');
+  const open=p.style.display==='none';
+  p.style.display=open?'block':'none';t.textContent=open?'hide':'show';
+}
+// collapse the Bookie Settings panel (used when jumping to calc/log via quick-nav)
+function collapseCfg(){ const p=$('cfgPanel'),t=$('cfgToggle'); if(p&&p.style.display!=='none'){p.style.display='none'; if(t)t.textContent='show';} }
+// smooth-scroll a section into view (quick-nav) — also collapse settings so it's out of the way
+function jumpTo(id){ collapseCfg(); const el=$(id); if(el&&el.scrollIntoView) el.scrollIntoView({behavior:'smooth',block:'start'}); }
+// open Settings panel (if collapsed) and scroll to it
+function openSettings(){ const p=$('cfgPanel'),t=$('cfgToggle'); if(p&&p.style.display==='none'){p.style.display='block'; if(t)t.textContent='hide';} const el=$('secSettings'); if(el&&el.scrollIntoView) el.scrollIntoView({behavior:'smooth',block:'start'}); }
+// scroll to the standalone Placed extra bets card (does not touch settings)
+function openPlaced(){
+  renderPlaced();
+  const el=$('secPlaced') || $('placedList');
+  if(el&&el.scrollIntoView) el.scrollIntoView({behavior:'smooth',block:'start'});
+}
+function renderCfg(){
+  $('cfgBody').innerHTML=Object.keys(CFG).map(bk=>`<tr>
+    <td>${bk}</td>
+    <td class="num"><input style="text-align:right;padding:5px 7px;font-size:13px" type="number" step="0.01"
+       value="${(CFG[bk].reb*100).toFixed(2)}" onchange="setCfg('${bk}','reb',this.value)"></td>
+    <td class="num"><input style="text-align:right;padding:5px 7px;font-size:13px" type="number" step="1"
+       value="${(CFG[bk].pt*100).toFixed(0)}" onchange="setCfg('${bk}','pt',this.value)"></td>
+    <td class="del" title="remove" onclick="removeBk('${bk.replace(/'/g,"\\'")}')">✕</td>
+  </tr>`).join('');
+}
+function addBk(){
+  const name=$('newBk').value.trim();
+  if(!name){flash('enter a bookie name');return;}
+  if(CFG[name]){flash('"'+name+'" already exists');return;}
+  CFG[name]={reb:(parseFloat($('newReb').value)||0)/100, pt:(parseFloat($('newPt').value)||100)/100};
+  saveCfg();
+  $('newBk').value='';$('newReb').value='';$('newPt').value='';
+  renderCfg();syncDropdowns();renderRules();flash('added "'+name+'"');
+}
+function removeBk(bk){
+  if(!confirm('Remove "'+bk+'" from settings?'))return;
+  delete CFG[bk];saveCfg();renderCfg();syncDropdowns();renderRules();flash('removed "'+bk+'"');
+}
+function renderRules(){
+  const modeLabel={maxA:'max A · no loss B', s80:'80% A / 20% B', s70:'70% A / 30% B', s60:'60% A / 40% B', bal:'balanced'};
+  $('ruleBody').innerHTML=RULES.map((r,i)=>`<tr>
+    <td>${r.a}</td><td>${r.b}</td><td>${modeLabel[r.mode]||r.mode}</td>
+    <td class="del" title="remove" onclick="removeRule(${i})">✕</td>
+  </tr>`).join('') || '<tr><td colspan="4" class="empty">no rules — all pairs use balanced</td></tr>';
+  // fill the A/B dropdowns from current bookies
+  const opts=Object.keys(CFG).map(b=>`<option>${b}</option>`).join('');
+  const ra=$('newRuleA'), rb=$('newRuleB');
+  if(ra&&rb){const a=ra.value,b=rb.value;ra.innerHTML=opts;rb.innerHTML=opts;if(CFG[a])ra.value=a;if(CFG[b])rb.value=b;}
+}
+function addRule(){
+  const a=$('newRuleA').value, b=$('newRuleB').value, mode=$('newRuleMode').value;
+  if(!a||!b){flash('pick both bookies');return;}
+  if(a===b){flash('A and B must differ');return;}
+  if(RULES.some(r=>r.a===a&&r.b===b)){flash('rule for '+a+'→'+b+' exists');return;}
+  RULES.push({a,b,mode});saveRules();renderRules();applyRuleMode();flash('rule added: '+a+'→'+b);
+}
+function removeRule(i){RULES.splice(i,1);saveRules();renderRules();applyRuleMode();flash('rule removed');}
+
+const MODE_LABEL={maxA:'max A (100/0)', s80:'80/20', s70:'70/30', s60:'60/40', bal:'balanced'};
+function renderEdge(){
+  $('edgeBody').innerHTML=EDGE_RULES.map((b,i)=>`<tr>
+    <td>${(b.vigMax*100).toFixed(1)}</td>
+    <td>${(b.eMin*100).toFixed(2)}</td>
+    <td>${b.eMax==null?'—':(b.eMax*100).toFixed(2)}</td>
+    <td>${MODE_LABEL[b.mode]||b.mode}</td>
+    <td class="del" title="remove" onclick="removeEdge(${i})">✕</td>
+  </tr>`).join('') || '<tr><td colspan="5" class="empty">no bands — pin edge won\'t override; balanced used</td></tr>';
+}
+function addEdgeRule(){
+  const vig=parseFloat($('newEdgeVig').value);
+  const eMin=parseFloat($('newEdgeMin').value);
+  const eMaxRaw=$('newEdgeMax').value.trim();
+  const mode=$('newEdgeMode').value;
+  if(isNaN(vig)||isNaN(eMin)){flash('fill vig and edge-min');return;}
+  const band={vigMax:vig/100, eMin:eMin/100, eMax:(eMaxRaw===''?null:parseFloat(eMaxRaw)/100), mode};
+  EDGE_RULES.push(band);
+  // keep bands ordered by vig tier, then edge — so "first match" respects the tiers
+  EDGE_RULES.sort((a,b)=> (a.vigMax-b.vigMax) || (a.eMin-b.eMin));
+  saveEdge();
+  $('newEdgeVig').value='';$('newEdgeMin').value='';$('newEdgeMax').value='';
+  renderEdge(); flash('edge band added');
+}
+function removeEdge(i){EDGE_RULES.splice(i,1);saveEdge();renderEdge();flash('band removed');}
+function exportCfg(){
+  const payload={bookies:CFG, rules:RULES, edge:EDGE_RULES, staking:STAKING};
+  const blob=new Blob([JSON.stringify(payload,null,2)],{type:'application/json'});
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);
+  a.download='arbdesk_settings.json';a.click();
+  flash('settings exported');
+}
+function importCfg(input){
+  const f=input.files[0]; if(!f)return;
+  const r=new FileReader();
+  r.onload=()=>{
+    try{
+      const obj=JSON.parse(r.result);
+      // new format {bookies,rules,edge} or legacy flat {bookie:{reb,pt}}
+      const src = obj.bookies || obj;
+      const clean={};
+      for(const k in src){
+        const v=src[k]||{};
+        if(typeof v.reb!=='number' && typeof v.pt!=='number') continue; // skip non-bookie keys
+        clean[k]={reb:typeof v.reb==='number'?v.reb:0, pt:typeof v.pt==='number'&&v.pt>0?v.pt:1};
+      }
+      if(!Object.keys(clean).length){flash('file had no bookies');return;}
+      CFG=clean; saveCfg();
+      if(Array.isArray(obj.rules)){RULES=obj.rules.filter(r=>r&&r.a&&r.b&&r.mode);saveRules();}
+      if(Array.isArray(obj.edge)){EDGE_RULES=obj.edge.filter(b=>b&&typeof b.vigMax==='number'&&b.mode);saveEdge();}
+      if(obj.staking&&typeof obj.staking==='object'){STAKING={...STAKING_DEFAULTS,...obj.staking};saveStaking();}
+      renderCfg(); renderRules(); renderEdge(); renderStaking(); syncDropdowns(); applyRuleMode();
+      flash('imported settings');
+    }catch(e){flash('couldn\'t read that file');}
+    input.value='';
+  };
+  r.readAsText(f);
+}
+function syncDropdowns(){
+  ['bkA','bkB'].forEach(id=>{
+    const sel=$(id), cur=sel.value;
+    sel.innerHTML=Object.keys(CFG).map(b=>`<option>${b}</option>`).join('');
+    if(CFG[cur])sel.value=cur;
+  });
+  calc();
+}
+
+// ---- TG alert parser ----
+// maps the bookie names that appear in TG messages -> your settings names
+const BK_MAP={
+  'HKJC':'HKJB','HKJB':'HKJB',
+  // 100% variants map to the ex 198 100% account; listed BEFORE the plain "…交易所" names so the
+  // longest-first peel matches the whole "…100%" token, not just "198交易所". The 1st-format alert
+  // uses the Chinese "198198交易所100%"; the 2nd format uses "Ex 100%" / "Ex Back 100%" (both kept).
+  '198198交易所100%':'ex 198 100%','198交易所100%':'ex 198 100%',
+  '198198交易所':'ex 198','198交易所':'ex 198',
+  'pinnacle':'pin','pin':'pin','PS3838':'pin',
+  '96.one':'198 fix','96one':'198 fix',
+  // ── 2nd TG-alert format: short prefixes on the 💰 money line ──────────────────
+  // H=sing, J=HKJB, Ex/Ex Back=ex 198, Fix=198 fix, P=pin. "Ex Back" (longer) must win over "Ex".
+  // Ex 100% / Ex Back 100% → ex 198 100%, listed before the plain Ex ones (longest-first).
+  // NB: "P" here is the 💰-line bookie (Pinnacle). The separate "P：…" reference row (P followed
+  // by a colon) is handled by the pin-reference parser, not as a bookie — the colon keeps them apart.
+  'Ex Back 100%':'ex 198 100%','Ex 100%':'ex 198 100%',
+  'Ex Back':'ex 198','Ex':'ex 198','Fix':'198 fix','H':'sing','J':'HKJB','P':'pin'
+};
+// single-letter alias prefixes that must only match as a standalone token (not swallow a
+// team name like "Helsingborg"): require a space/end right after them when peeling a leg.
+const BK_WORD_ALIASES=new Set(['H','J','Ex','Fix','P']);
+function mapBk(raw){
+  raw=(raw||'').trim();
+  const low=raw.toLowerCase();
+  // 1) exact alias match (case-insensitive)
+  for(const k in BK_MAP){if(k.toLowerCase()===low)return BK_MAP[k];}
+  // 2) if the raw name is itself a known bookie in settings, use it as-is.
+  //    (checked BEFORE loose matching so e.g. "198 fix" isn't stolen by the short "198" alias → ex 198)
+  if(CFG[raw])return raw;
+  for(const c in CFG){if(c.toLowerCase()===low)return c;}
+  // 3) loose contains-match (case-insensitive) — last resort for shorthand like "198交易所".
+  //    SKIP the short word-aliases (H/J/P/Ex/Fix): a single letter appears inside almost any
+  //    English team name (e.g. "Portsmouth" contains both p and h), so they must match EXACTLY
+  //    (step 1) or as a peeled standalone token in splitLeg — never via loose contains.
+  for(const k in BK_MAP){ if(BK_WORD_ALIASES.has(k)) continue; if(low.includes(k.toLowerCase()))return BK_MAP[k]; }
+  return raw; // unknown — leave as-is, user can fix dropdown
+}
+function setSel(id,val){const s=$(id);if([...s.options].some(o=>o.value===val)){s.value=val;}else if(val){const o=document.createElement('option');o.textContent=val;s.appendChild(o);s.value=val;}}
+
+function reuseTG(){
+  if(!$('tgPaste').value.trim()){flash('nothing to reuse — paste an alert first');return;}
+  parseTG();          // re-fill all fields from the alert still in the box
+  flash('reused alert');
+}
+// Amount labels belong to bookmakers, not to the first/last money line.
+function signalAmounts(text,bookieA,bookieB){
+  const fail=m=>{throw new Error(m);};
+  const value=s=>{
+    s=s.trim();
+    if(['','—','--','-','N/A','UNKNOWN'].includes(s.toUpperCase()))return null;
+    const m=s.match(/^(?:(HK\$)\s*)?([+\-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)\s*(HKD|HK\$)?$/i);
+    if(!m)fail('金额格式/币种无效；仅支持HKD。');
+    const n=Number(m[2].replace(/,/g,''));
+    if(!Number.isFinite(n)||n<=0)fail('明确的金额必须大于0，不能改用占位额。');
+    return n;
+  };
+  const code=s=>mapBk(s).toLowerCase();
+  const rows=[];
+  for(const line of text.split(/\r?\n/)){
+    if(!line.includes('💵'))continue;
+    let body=line.split('💵').slice(1).join('💵').trim(),bk=null;
+    const prefix=body.match(/^(Ex(?:\s+Back)?(?:\s*100\s*%?)?(?:\s+Back)?|Fix|J|H|P)(?=\s|可|最|$)\s*/i);
+    if(prefix){bk=code(/^Ex/i.test(prefix[1])&&/100/.test(prefix[1])?'Ex 100%':prefix[1]);body=body.slice(prefix[0].length);}
+    body=body.replace(/^(?:可用下注额|最大投注额|最大下注额|可下注额|可投注|max\s*投注|下注额|投注额)\s*[:：]?\s*/i,'').replace(/^[:：]\s*/,'');
+    rows.push({bookie:bk,amount:value(body)});
+  }
+  // Legacy Signal1 sometimes omits the money emoji on its single B amount line.
+  if(!rows.length){
+    for(const line of text.split(/\r?\n/)){
+      if(line.trimStart().startsWith('🆔'))continue;
+      const m=line.match(/(?:可投注|max\s*投注|(?<![下用])投注)\s*[:：]?\s*(.*)$/i);
+      if(m)rows.push({bookie:null,amount:value(m[1])});
+    }
+  }
+  const bare=rows.filter(r=>r.bookie===null);
+  if(bare.length&&rows.length>1)fail('无庄家标签的金额与多条金额混用，无法确认B腿金额。');
+  const amounts=new Map();
+  for(const row of rows){
+    if(amounts.has(row.bookie)&&amounts.get(row.bookie)!==row.amount)fail('同一庄家包含冲突金额，请核对A/B腿金额。');
+    amounts.set(row.bookie,row.amount);
+  }
+  const a=amounts.get(code(bookieA||''))??null;
+  const b=(bare.length?bare[0].amount:amounts.get(code(bookieB||'')))??null;
+  return {a_max:a,b_max:b,b_source:b===null?'placeholder':'signal',calculation_b_max:b===null?1000:b};
+}
+
+function parseTG(){
+  const txt=$('tgPaste').value;
+  const st=$('tgStatus');
+  LAST_PARSE=null;
+  $('stakeA').value=''; $('stakeB').value=''; calc();
+  if(!txt.trim()){st.textContent='';return;}
+  let found={};
+
+  // event: line with "vs" / "對" near ⚽ or first such line
+  let evM=txt.match(/⚽️?\s*(.+?)(?:\n|🏆|$)/) || txt.match(/([^\n]+?\s+(?:vs|對|对|v)\s+[^\n]+)/i);
+  if(evM){
+    // strip any leading emoji/symbol/punctuation so team names are clean
+    found.event=evM[1].replace(/^[^\p{L}\p{N}]+/u,'').trim();
+  }
+  // split event into home / away teams (home = first)
+  if(found.event){
+    let tm=found.event.split(/\s+(?:vs|對|对|v)\s+/i);
+    if(tm.length===2){
+      found.home=tm[0].replace(/^[^\p{L}\p{N}]+/u,'').trim();
+      found.away=tm[1].trim();
+    }
+  }
+
+  // league: line after 🏆, or the "International Matches" style line
+  let lgM=txt.match(/🏆\s*(.+?)(?:\n|📅|$)/);
+  if(lgM)found.league=lgM[1].trim();
+
+  // bet-type / handicap line: 📊 OU O/U 2.25 | AH -1 | AH -0.5/1 (split) | 让球 -0.5
+  let typeM=txt.match(/📊\s*(.+?)(?:\n|$)/);
+  if(typeM){
+    found.market=typeM[1].trim();
+    // split/quarter line like -0.5/1 or 0/0.5 → average the two
+    let splitM=found.market.match(/([+\-]?\d+(?:\.\d+)?)\s*\/\s*([+\-]?\d+(?:\.\d+)?)/);
+    if(splitM){
+      let n1=parseFloat(splitM[1]);
+      let n2=parseFloat(splitM[2]);
+      // if second number has no sign, inherit sign of the first (e.g. -0.5/1 means -0.5 and -1).
+      // test the STRING sign, not the parsed number, so a leading "-0" still counts as negative
+      // (parseFloat('-0') === 0, which would otherwise lose the minus — e.g. -0/0.5 → -0.25 not +0.25).
+      const n1neg=/^\s*-/.test(splitM[1]);
+      if(!/[+\-]/.test(splitM[2]) && n1neg) n2=-Math.abs(n2);
+      found.line=((n1+n2)/2).toString();
+    }else{
+      let numM=found.market.match(/([+\-]?\d+(?:\.\d+)?)/);
+      if(numM)found.line=numM[1];
+    }
+    found.isAH=/AH|让|讓|handicap|hcp/i.test(found.market) || (!/OU|O\/U|over|under|大|小|total/i.test(found.market) && /[+\-]/.test(found.line||''));
+  }
+
+  // the money line: 💰 ... @x.xxx vs ... @y.yyy
+  // capture: bkA selA @oddsA  vs  bkB selB @oddsB
+  // tolerate a "（20 秒）" / "(19s)" timer in brackets between the odds and the vs separator
+  // (2nd alert format), without affecting the 1st format where vs follows the odds directly.
+  let money=txt.match(/💰?\s*(.+?)@\s*([\d.]+)\s*(?:（[^）]*）|\([^)]*\))?\s*(?:vs|對|对)\s*(.+?)@\s*([\d.]+)/i);
+  if(money){
+    let aRaw=money[1].trim(), oA=parseFloat(money[2]);
+    let bRaw=money[3].trim(), oB=parseFloat(money[4]);
+    // peel a known bookie name off the front (longest match first), else split on first space.
+    // candidates = alias names (BK_MAP) + your own settings names (CFG), longest first, so a
+    // multi-word name like "198 fix" is matched whole before any shorter prefix.
+    const keys=[...new Set([...Object.keys(BK_MAP), ...Object.keys(CFG)])].sort((a,b)=>b.length-a.length);
+    const splitLeg=(s)=>{
+      s=s.trim();
+      const lo=s.toLowerCase();
+      for(const k of keys){
+        if(lo.startsWith(k.toLowerCase())){
+          const rest=s.slice(k.length);
+          // for short word-aliases (H, J, Ex, Fix) require a space/end right after, so "H" can't
+          // swallow a team name like "Helsingborg" — only matches when it's a standalone token.
+          if(BK_WORD_ALIASES.has(k) && !(rest==='' || /^\s/.test(rest))) continue;
+          return {bk:k, sel:rest.trim()};
+        }
+      }
+      const sp=s.indexOf(' ');
+      return sp>0?{bk:s.slice(0,sp),sel:s.slice(sp+1).trim()}:{bk:s,sel:''};
+    };
+    const cleanSel=(s)=>s.replace(/Back|Lay|\(OVER\)|\(UNDER\)/gi,'').replace(/\s+/g,' ').trim();
+    let A=splitLeg(aRaw), B=splitLeg(bRaw);
+    found.bkA=mapBk(A.bk); found.oddsA=oA;
+    found.bkB=mapBk(B.bk); found.oddsB=oB;
+    let sA=cleanSel(A.sel), sB=cleanSel(B.sel);
+
+    // The money line often states the explicit handicap inside brackets, e.g. Back主(Armenia -0.75).
+    // That number is authoritative — prefer it over the 📊 line.
+    const explicit=(raw)=>{
+      let m=raw.match(/\(([^)]*?[+\-]?\d+(?:\.\d+)?)\)/);  // text inside (...) containing a number
+      if(m) return m[1].replace(/\s+/g,' ').trim();        // e.g. "Armenia -0.75"
+      return null;
+    };
+    let expA=explicit(aRaw), expB=explicit(bRaw);
+
+    // flip a signed handicap number
+    const flip=(n)=>{n=parseFloat(n); n=-n; return (n>0?'+':'')+n;};
+    // ensure the number in "Team ±X" has a sign, leaving the team name intact
+    const norm=(exp)=>{
+      let m=exp.match(/^(.*?)\s*([+\-]?\d+(?:\.\d+)?)\s*$/);
+      if(!m) return exp;
+      let team=m[1].trim(), num=m[2];
+      if(!/^[+\-]/.test(num)) num='+'+num;
+      return team+' '+num;
+    };
+    // resolve 主/客 to a team name + signed handicap; otherwise append line for O/U
+    const resolve=(sel,exp)=>{
+      // if the money line gave an explicit (Team ±X), use it verbatim (just normalise the sign)
+      if(found.isAH && exp) return norm(exp);
+      let isHome=/主|home|H\b/i.test(sel), isAway=/客|away|A\b/i.test(sel);
+      if(found.isAH && found.line!=null){
+        let homeLine=found.line, awayLine=flip(found.line);
+        if(isHome) return ((found.home||sel.replace(/主|home/gi,'').trim()||'主'))+' '+homeLine;
+        if(isAway) return ((found.away||sel.replace(/客|away/gi,'').trim()||'客'))+' '+awayLine;
+        if(found.home && sel.includes(found.home)) return found.home+' '+homeLine;
+        if(found.away && sel.includes(found.away)) return found.away+' '+awayLine;
+        return /\d/.test(sel)?sel:sel+' '+found.line;
+      }
+      if(found.line!=null && sel && !/\d/.test(sel)) return sel+' '+found.line;
+      return sel;
+    };
+    // Determine each leg's SIDE from the 主/客 marker in the raw money-line text.
+    // This is reliable even when the bet text spells the team differently than the event line.
+    const sideOf=(raw)=>/主/.test(raw)?'home':/客/.test(raw)?'away':null;
+    const sideA=sideOf(aRaw), sideB=sideOf(bRaw);
+    found.sideA=sideA;  // 'home'(主) or 'away'(客) — used to pick the matching pin reference
+    // for O/U bets, capture whether Leg A is over(大) or under(小)
+    found.ouA = /大|over/i.test(aRaw)?'over' : /小|under/i.test(aRaw)?'under' : null;
+    // Handicap number: prefer the explicit (Team ±X) in the bet text; else the 📊 line.
+    const numOf=(exp)=>{
+      if(!exp) return null;
+      let m=exp.match(/([+\-]?\d+(?:\.\d+)?)\s*$/);
+      return m?m[1]:null;
+    };
+    const expNumA=numOf(expA), expNumB=numOf(expB);
+
+    // build "Team ±X" for a leg given its side
+    const buildAH=(side,ownNum,otherNum,otherSide,rawSel)=>{
+      // the handicap for THIS side
+      let num = ownNum;
+      if(num==null && otherNum!=null && otherSide && otherSide!==side) num=flip(otherNum);  // opposite of the other leg
+      if(num==null && found.line!=null) num = (side==='home') ? found.line : flip(found.line);
+      if(num==null) return rawSel;
+      if(!/^[+\-]/.test(num)) num='+'+num;
+      const team = side==='home' ? (found.home||'主') : side==='away' ? (found.away||'客') : null;
+      return team ? (team+' '+num) : rawSel;
+    };
+
+    if(found.isAH && (sideA||sideB)){
+      found.selA = sideA ? buildAH(sideA, expNumA, expNumB, sideB, sA) : resolve(sA,expA);
+      found.selB = sideB ? buildAH(sideB, expNumB, expNumA, sideA, sB) : resolve(sB,expB);
+    }else{
+      found.selA=resolve(sA,expA);
+      found.selB=resolve(sB,expB);
+    }
+    // final cleanup: swap any leftover 主/客 placeholder for the real team name
+    if(found.isAH){
+      const swap=(s)=>{
+        if(!s) return s;
+        if(found.home) s=s.replace(/^主/,found.home);
+        if(found.away) s=s.replace(/^客/,found.away);
+        return s.trim();
+      };
+      found.selA=swap(found.selA); found.selB=swap(found.selB);
+    }
+  }
+
+  // Parse both labelled maxima; only actual B's amount fills Stake B.
+  if(found.oddsA&&found.oddsB){
+    try{
+      found.amounts=signalAmounts(txt,found.bkA,found.bkB);
+      found.stake=found.amounts.calculation_b_max;
+    }catch(error){
+      found.amountError=true; LAST_PARSE=found;
+      st.textContent='⚠ '+error.message; calc(); return;
+    }
+  }
+
+  // pin reference line — two accepted formats, 1st-format "pin ref:" OR 2nd-format "P：" line:
+  //   1st: "pin ref: 主 0.848 客 0.901"  or  "大 X 小 Y"   (label immediately before the HK odds)
+  //   2nd: "P：主队 -0.5 @1.200｜客队 +0.5 @0.714"           (label, then handicap, then @odds)
+  // Both give HK odds for home/away (or over/under) → vig + de-vigged edge on Leg A.
+  let pinM=txt.match(/pin(?:nacle)?\s*ref[:：]?\s*(.+?)(?:\n|$)/i);
+  // 2nd format: a line starting with "P:" / "P：" that actually carries @odds (skip the
+  // "检测到 2 场…歧义" ambiguity line, which has no odds).
+  let pLine=txt.match(/(?:^|\n)\s*P\s*[:：]\s*(.+?)(?:\n|$)/);
+  let pSeg = (pLine && /@\s*[\d.]+/.test(pLine[1])) ? pLine[1] : null;
+  if((pinM || pSeg) && found.oddsA>0){
+    const seg = pinM ? pinM[1] : pSeg;
+    // grab the HK odds that follows a side label. In the 2nd format an "@" and a handicap sit
+    // between the label and the odds (主队 -0.5 @1.200), so allow any non-digit run + optional @.
+    const grab=(labels)=>{
+      for(const L of labels){
+        // label, then up to the next @odds or bare odds for THIS side
+        let m=seg.match(new RegExp(L+'[^@\\d]*(?:[+\\-]?\\d+(?:\\.\\d+)?)?\\s*@\\s*([\\d.]+)'));  // 2nd fmt (has @)
+        if(m) return parseFloat(m[1]);
+        m=seg.match(new RegExp(L+'\\s*([\\d.]+)'));                                                // 1st fmt (label→odds)
+        if(m) return parseFloat(m[1]);
+      }
+      return null;
+    };
+    const pinHome=grab(['主队','主','home']);
+    const pinAway=grab(['客队','客','away']);
+    const pinOver=grab(['大','over']);
+    const pinUnder=grab(['小','under']);
+    // pick the pin pair matching Leg A's market (handicap 主/客 or O/U 大/小)
+    // O/U side: prefer the BUILT SELECTION (what you're actually betting), then money-line marker
+    let ouA = null;
+    const selTxtA = (found.selA||'');
+    if(/大|over/i.test(selTxtA)) ouA='over';
+    else if(/小|under/i.test(selTxtA)) ouA='under';
+    if(!ouA) ouA = found.ouA;   // fall back to money-line marker
+    let pinSideA=null, pinOther=null;
+    if(found.sideA==='home' && pinHome!=null){pinSideA=pinHome; pinOther=pinAway;}
+    else if(found.sideA==='away' && pinAway!=null){pinSideA=pinAway; pinOther=pinHome;}
+    else if(ouA==='over' && pinOver!=null){pinSideA=pinOver; pinOther=pinUnder;}
+    else if(ouA==='under' && pinUnder!=null){pinSideA=pinUnder; pinOther=pinOver;}
+    // last resort: if only one pin pair type is present, use it
+    if(pinSideA==null){
+      if(pinOver!=null && pinUnder!=null){ pinSideA=pinOver; pinOther=pinUnder; ouA=ouA||'over'; }
+      else if(pinHome!=null && pinAway!=null){ pinSideA=pinHome; pinOther=pinAway; }
+    }
+    if(ouA) found.ouA=ouA;   // persist the resolved O/U side
+    if(pinSideA!=null && pinOther!=null){
+      const imp=hk=>1/(hk+1);                 // HK odds → implied prob
+      const iA_side=imp(pinSideA), iOther=imp(pinOther);
+      const vig=iA_side+iOther;                // book sum > 1
+      const fairA=iA_side/vig;                 // de-vigged fair prob for Leg A's side
+      const iLegA=imp(found.oddsA);            // your HKJC price implied
+      found.pinVig=(vig-1);                    // e.g. 0.037
+      found.pinEdge=(fairA-iLegA);             // e.g. +0.0104
+      found.pinFairA=fairA;
+    }
+    // remember which market the pin sides belong to, for the manual-entry labels
+    found.pinMarket = found.ouA ? 'ou' : (found.sideA ? 'hcp' : null);
+  }
+
+  // kickoff date+time: 📅 开赛: 06-05 01:00  (no year — infer it)
+  let dM=txt.match(/(?:开赛|開賽|📅)[^\d]*(\d{1,2})[-/](\d{1,2})(?:[^\d]+(\d{1,2}):(\d{2}))?/);
+  if(dM){
+    let mo=+dM[1], dy=+dM[2], hh=dM[3]!=null?+dM[3]:null;
+    let now=new Date(), yr=now.getFullYear();
+    let cand=new Date(yr,mo-1,dy);
+    // if it's well in the past (>60 days), assume next year (Dec→Jan rollover)
+    if((now-cand)/86400000 > 60) cand=new Date(yr+1,mo-1,dy);
+    // kickoff before noon belongs to the previous day's betting session → subtract a day
+    if(hh!=null && hh<12) cand=new Date(cand.getTime()-86400000);
+    found.date=cand.getFullYear()+'-'+String(cand.getMonth()+1).padStart(2,'0')+'-'+String(cand.getDate()).padStart(2,'0');
+    // ── TRUE EVENT KICKOFF (from the alert, in HKT) ──────────────────────────────
+    // This is the authoritative kickoff moment used to decide whether the event has started.
+    // It is deliberately INDEPENDENT of found.date (the log/record date, which may be shifted
+    // back a day for early-morning kickoffs — that shift is for record-keeping only and must
+    // never affect expiry). TG alert times are always HKT (GMT+8, no DST), so we anchor to a
+    // fixed +8 offset rather than the device's local timezone (the tool may be opened online
+    // from any timezone, and expiry must stay identical everywhere).
+    let mm=dM[4]!=null?+dM[4]:0;
+    const HKT_OFFSET_MS = 8*3600*1000;                 // HKT = UTC+8, constant year-round
+    const kickAtYear = y => Date.UTC(y, mo-1, dy, hh!=null?hh:23, mm) - HKT_OFFSET_MS;
+    // choose the year (prev / this / next) whose kickoff lands closest to now — this handles the
+    // Dec→Jan boundary correctly in BOTH directions (a "12-31" seen on Jan 2 is last year, not next).
+    const baseYr = now.getFullYear();
+    let koMs = kickAtYear(baseYr), best = Math.abs(now.getTime()-koMs);
+    for(const y of [baseYr-1, baseYr+1]){
+      const cand2 = kickAtYear(y), d = Math.abs(now.getTime()-cand2);
+      if(d < best){ best = d; koMs = cand2; }
+    }
+    found.kick = koMs;                                 // absolute ms timestamp (used by prunePlaced)
+    // human-readable true KO in HKT, for display / verification
+    found.kickHKT = new Date(koMs).toLocaleString('en-GB',{timeZone:'Asia/Hong_Kong',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'})+' HKT';
+  }
+
+  LAST_PARSE = found;   // agent bridge: keep the raw parse for arbdeskState()
+  // apply
+  if(found.date)$('logdate').value=found.date;
+  if(found.event)$('event').value=found.event;
+  if(found.league)$('league').value=found.league;
+  if(found.bkA)setSel('bkA',found.bkA);
+  if(found.selA)$('selA').value=found.selA;
+  if(found.oddsA)$('oddsA').value=found.oddsA;
+  if(found.bkB)setSel('bkB',found.bkB);
+  if(found.selB)$('selB').value=found.selB;
+  if(found.oddsB)$('oddsB').value=found.oddsB;
+  // Stake hint is the B maximum before PT, never the labelled A maximum.
+  if(found.stake){setDir('B'); $('stakeB').value=found.stake;}
+  // store this alert's pin data so the edge recomputes live off the Odds A field
+  PIN_VIG = (found.pinVig!=null) ? found.pinVig : null;
+  PIN_FAIR = (found.pinFairA!=null) ? found.pinFairA : null;   // pin de-vigged fair prob for Leg A's side
+  // current-bet identity for placed-history matching
+  CUR_EV = found.event || $('event').value || null;
+  CUR_DAY = found.date || $('logdate').value || null;
+  CUR_MKT = found.isAH ? 'hcp' : ((found.ouA||/OU|O\/U|大|小|total/i.test(found.market||'')) ? 'ou' : (found.sideA?'hcp':null));
+  CUR_LINE = found.line!=null ? found.line : null;
+  CUR_KICK = found.kick || null;
+  BET_AGAIN=false; if($('betAgain'))$('betAgain').checked=false; EXTRA_EDIT=null;  // reset override each new alert
+  // clear any manual pin odds from a previous alert
+  if($('oPinManA'))$('oPinManA').value='';
+  if($('oPinManB'))$('oPinManB').value='';
+  recomputeEdge();   // sets PIN_EDGE from current Odds A + PIN_FAIR
+  applyRuleMode();  // pin edge (if present) or bookie-pair rule → profit mode, then recompute
+  calc();
+
+  // status feedback
+  if(found.oddsA&&found.oddsB){
+    let warn=[];
+    if(!CFG[found.bkA])warn.push('"'+found.bkA+'"');
+    if(!CFG[found.bkB])warn.push('"'+found.bkB+'"');
+    st.innerHTML='✓ parsed: <b>'+(found.bkA||'?')+'</b> @'+found.oddsA+' vs <b>'+(found.bkB||'?')+'</b> @'+found.oddsB+
+      (found.date?' &nbsp;<span style="color:var(--dim)">📅 '+found.date+'</span>':'')+
+      (found.market?' &nbsp;<span style="color:var(--dim)">['+found.market+']</span>':'')+
+      (found.pinVig!=null?' &nbsp;<span style="color:var(--dim)">pin vig '+(found.pinVig*100).toFixed(2)+'%</span> <b style="color:'+(found.pinEdge>=0?'var(--green)':'var(--red)')+'">edge '+(found.pinEdge>=0?'+':'')+(found.pinEdge*100).toFixed(2)+'%</b>':'')+
+      (warn.length?' &nbsp;<span style="color:var(--amber)">⚠ unknown bookie '+warn.join(', ')+' — pick from dropdown or add in settings</span>':'');
+
+    if(found.amounts?.a_max!=null)st.appendChild(document.createTextNode(' · 信号A上限 HK$'+found.amounts.a_max));
+    if(found.amounts?.b_source==='placeholder')st.appendChild(document.createTextNode(' · B金额缺失：HK$1,000仅供初算，执行前须复核网站'));  }else{
+    st.innerHTML='<span style="color:var(--amber)">⚠ couldn\'t find the odds line. Make sure the “@odds vs @odds” line is included.</span>';
+  }
+}
+function setCfg(bk,field,val){
+  CFG[bk][field]=parseFloat(val)/100;
+  saveCfg();calc();render();
+}
+
+// clock in calculator header
+function tick(){const d=new Date();const c=$('clock');if(c)c.textContent=d.toLocaleString('en-GB',{hour12:false}).replace(',','');}
+tick();setInterval(tick,1000);
+// default log date = today
+$('logdate').value=new Date().toISOString().slice(0,10);
+
+// today's log now persists to localStorage (like PLACED), so a relogin / account-switch
+// recovers this device's own records locally instead of starting empty and risking a
+// cloud overwrite with [].
+let log=loadLog();
+function loadLog(){
+  try{const s=JSON.parse(localStorage.getItem('arbLog'));if(Array.isArray(s))return s;}catch(e){}
+  return [];
+}
+function saveLog(){ try{localStorage.setItem('arbLog',JSON.stringify(log));}catch(e){} if(typeof snapshotNow==='function')snapshotNow(); }
+// stable identity for a log row, so a login-time union can dedupe rows that exist on both
+// devices. `placed` is the ms timestamp the bet was logged — the strongest anchor — combined
+// with bookie/selection/odds/stake to separate the two legs logged in the same millisecond.
+function logKey(r){
+  if(!r||typeof r!=='object') return JSON.stringify(r);
+  return [r.placed||'', r.date||'', r.bk||'', r.sel||'', r.odds||'', r.stake||''].join('¦');
+}
+
+function round(v,step){step=+step;return Math.round(v/step)*step;}
+
+let DIR='B';  // 'B' = know B, compute A (manual default) | 'A' = know A, compute B (pasted alerts)
+let MODE='bal';
+let ruleLocked=false;  // true when a bookie rule is forcing the mode
+// mode -> A-profit weight w (0.5 balanced .. 1.0 all on A)
+const MODE_W={bal:0.5, s60:0.6, s70:0.7, s80:0.8, maxA:1.0};
+function modeW(){return MODE_W[MODE]!=null?MODE_W[MODE]:0.5;}
+function isSplit(){return MODE!=='bal';}  // any weighted/max-A mode inputs Stake B
+function setMode(m,userClick){
+  if(userClick && ruleLocked){flash('mode is set by a bookie rule (edit in Settings)');return;}
+  if(MODE_W[m]==null)m='bal';
+  MODE=m;
+  $('modeSel').value=m;
+  if(isSplit() && DIR!=='B') setDir('B');  // weighted modes always input Stake B
+  // direction toggle only relevant in balanced mode
+  const dis=isSplit();
+  ['dirA','dirB'].forEach(id=>{$(id).disabled=dis;$(id).style.opacity=dis?'.4':'';$(id).style.cursor=dis?'not-allowed':'pointer';});
+  // grey the mode dropdown when locked by a rule
+  $('modeSel').disabled=ruleLocked; $('modeSel').style.opacity=ruleLocked?'.6':'';
+  calc();
+}
+// check current A→B bookies against rules; set + lock mode accordingly
+// latest pin vig/edge from the most recent parsed alert (null when none)
+// recompute edge from the CURRENT Odds A field vs pin's fair prob; update status + PIN_EDGE
+function recomputeEdge(){
+  const row=$('oPinRow'), tag=$('oPinTag');
+  if(PIN_FAIR==null || PIN_VIG==null){ PIN_EDGE=null; if(row)row.style.display='none'; return; }
+  const oA=parseFloat($('oddsA').value);
+  if(!(oA>0)){ PIN_EDGE=null; if(row)row.style.display='none'; return; }
+  const iLegA=1/(oA+1);              // your HK odds implied prob
+  PIN_EDGE = PIN_FAIR - iLegA;       // edge on Leg A
+  // show vig + edge in the results block under Locked profit
+  if(row&&tag){
+    row.style.display='flex';
+    tag.innerHTML='<span style="color:var(--dim)">vig '+(PIN_VIG*100).toFixed(2)+'%</span> &nbsp; <b style="font-size:17px;color:'+(PIN_EDGE>=0?'var(--green)':'var(--red)')+'">edge '+(PIN_EDGE>=0?'+':'')+(PIN_EDGE*100).toFixed(2)+'%</b>';
+  }
+}
+// map pin vig+edge to a profit mode per the edge table
+function modeFromEdge(vig,edge){
+  if(edge<=0) return 'bal';   // no positive edge → always balanced
+  // first band (top to bottom) where vig is within limit and edge falls in the range
+  for(const b of EDGE_RULES){
+    if(vig>b.vigMax) continue;                    // vig too high for this band → skip
+    if(edge>b.eMin && (b.eMax==null || edge<=b.eMax)) return b.mode;
+  }
+  return 'bal';               // no band matched
+}
+function applyRuleMode(){
+  // pin edge data present → it overrides the bookie-pair rule entirely
+  if(PIN_VIG!=null && PIN_EDGE!=null){
+    ruleLocked=true;
+    setMode(modeFromEdge(PIN_VIG,PIN_EDGE));
+    return;
+  }
+  const a=$('bkA')?$('bkA').value:'', b=$('bkB')?$('bkB').value:'';
+  const r=RULES.find(r=>r.a===a&&r.b===b);
+  ruleLocked = !!r;
+  setMode(r?r.mode:'bal');
+}
+function setDir(d,userClick){
+  DIR=d;
+  $('dirA').classList.toggle('active',d==='A');
+  $('dirB').classList.toggle('active',d==='B');
+  // the known side is editable; the computed side is read-only/greyed
+  const known=d==='A'?'stakeA':'stakeB', calc_=d==='A'?'stakeB':'stakeA';
+  $(known).readOnly=false; $(known).style.opacity='1';
+  $(calc_).readOnly=true;  $(calc_).style.opacity='.55';
+  $('lblStakeA').textContent = d==='A'?'Stake A (your target)':'Stake A (computed)';
+  $('lblStakeB').textContent = d==='B'?'Stake B (max, before PT)':'Stake B (computed)';
+  // clear BOTH stake boxes on a manual switch so nothing stale remains
+  $('stakeA').value=''; $('stakeB').value='';
+  if(userClick){
+    $(known).focus();
+    $(known).classList.add('flash-hl');
+    setTimeout(()=>{$(known).classList.remove('flash-hl');},1200);
+  }
+  calc();
+}
+function clearCalc(){
+  ['tgPaste','event','league','selA','oddsA','stakeA','oddsB','selB','stakeB'].forEach(i=>{if($(i))$(i).value='';});
+  $('tgStatus').textContent='';
+  ['oStakeA','oStakeBout','oPlaceA','oPlaceB','oRetA','oRetB','oProfit'].forEach(i=>{if($(i))$(i).textContent='—';});
+  ['oTagA','oTagB','oPtAnote','oPtBnote','oOddsA','oOddsB','oSelA','oSelB'].forEach(i=>{if($(i))$(i).textContent='';});
+  const pn=$('oProfitNote'); if(pn)pn.textContent='';
+  const box=$('outBox'); if(box){box.style.background='';box.style.borderColor='';}
+  PIN_VIG=null; PIN_EDGE=null; PIN_FAIR=null;    // drop pin edge data → revert to bookie rules
+  if($('oPinManA'))$('oPinManA').value=''; if($('oPinManB'))$('oPinManB').value='';
+  const pm=$('oPinManual'); if(pm)pm.style.display='none';
+  const pr=$('oPinRow'); if(pr)pr.style.display='none';
+  applyRuleMode();
+  flash('cleared');
+}
+
+// Align Leg A's PLACE amount (sA/ptAv — the real amount typed into bookie A) to the rounding
+// step, then derive the true A-exposure back from it and scale B by the SAME ratio so the hedge
+// stays exact. Scaling (not re-deriving) B keeps whatever profit split the mode set — balanced
+// OR weighted (s60/s80/maxA) — since both legs move proportionally. Only kicks in when A has PT
+// (<100%) and the step is >1; otherwise a no-op. B is capped at sBcap (Infinity = no cap).
+function alignPlaceA(sA,sB,ptAv,step,sBcap){
+  step=+step;
+  if(!(ptAv<1) || !(step>1) || !(sA>0)) return [sA,sB];   // no PT, or no coarse rounding → leave as-is
+  const placeA = Math.round((sA/ptAv)/step)*step;          // real bet on A, snapped to the step (nearest)
+  if(!(placeA>0)) return [sA,sB];
+  const sA2 = placeA*ptAv;                                 // true A-exposure implied by that placed amount
+  const k = sA2/sA;                                        // same ratio applied to B → split preserved
+  let sB2 = sB*k;
+  if(sBcap!=null && isFinite(sBcap) && sB2>sBcap){ sB2=sBcap; }   // never exceed B's real-stake ceiling
+  return [sA2, sB2];
+}
+function calc(){
+  const oA=parseFloat($('oddsA').value), oB=parseFloat($('oddsB').value);
+  const blank=()=>{['oStakeA','oPlaceA','oPlaceB','oRetA','oRetB','oProfit'].forEach(i=>$(i).textContent='—');['oOddsA','oOddsB','oSelA','oSelB'].forEach(i=>{if($(i))$(i).textContent='';});const b=$('outBox');if(b){b.style.background='';b.style.borderColor='';}const p=$('oProfitNote');if(p)p.textContent='';const kr=$('oKellyRow');if(kr)kr.style.display='none';const pr=$('oPinRow');if(pr)pr.style.display='none';const pm=$('oPinManual');if(pm)pm.style.display='none';const kd=$('oKellyDup');if(kd)kd.style.display='none';const ka=$('oKellyAgainWrap');if(ka)ka.style.display='none';const ke=$('oKellyEditWrap');if(ke)ke.style.display='none';};
+  if(!(oA>0&&oB>0)){blank();return null;}
+  let sA,sB;
+  // HK odds: profit = odds*stake, total back = (1+odds)*stake.
+  // Commission legs (negative rebate): effective odds = quoted * (1 + rebate). Positive rebate doesn't affect balance.
+  const step=$('round').value;
+  const ptAv=pt($('bkA').value), ptBv=pt($('bkB').value);
+  const rA=reb($('bkA').value), rB=reb($('bkB').value);
+  const eA = rA<0 ? oA*(1+rA) : oA;   // effective odds A
+  const eB = rB<0 ? oB*(1+rB) : oB;   // effective odds B
+  // Balanced arb (equal profit either side): sA*(1+eA) = sB*(1+eB)
+  // Weighted modes (s60/s70/s80/maxA): put share w of the profit on A-win. Input is always Stake B max.
+  let fellBack=false;
+  if(isSplit()){
+    const M=parseFloat($('stakeB').value);
+    if(!(M>0)){blank();return null;}
+    const cap=M*ptBv;                          // real stake B cap (after PT)
+    const w=modeW();
+    // A that puts profit split at w:(1-w) using the full cap on B
+    let sAx=cap*(eB*w+(1-w))/(eA*(1-w)+w);
+    sA=Math.floor( sAx /(+step))*(+step);      // round A DOWN to the step
+    if(MODE==='maxA'){
+      // break-even on B at the rounded A
+      sB=Math.ceil(sA/eB); if(sB>cap)sB=Math.floor(cap);
+    }else{
+      // recompute B from the rounded A so the w-split is preserved (else coarse rounding breaks it)
+      sB=Math.round( sA*(eA - w*(eA-1)) / (1 + w*(eB-1)) );
+      if(sB>cap)sB=Math.floor(cap);
+    }
+    // If the split leaves either side negative (no real edge), fall back to balanced —
+    // it splits the outcome most evenly. Uses the same cap on B.
+    if( (eA*sA - sB) < 0 || (eB*sB - sA) < 0 ){
+      const sBmax=cap;
+      const sAcap=sBmax*(1+eB)/(1+eA);
+      sA=Math.floor(sAcap/(+step))*(+step);
+      sB=Math.round( sA*(1+eA)/(1+eB) );
+      while(sB > sBmax){ sB-=1; }
+      fellBack=true;
+    }
+    [sA,sB]=alignPlaceA(sA,sB,ptAv,step,cap);   // snap A's real bet to the step, scale B to match
+    $('stakeA').value=sA;
+  }else if(DIR==='B'){
+    // Input M = bookie face amount for B. Real stake in the arb = M * PT.
+    const M=parseFloat($('stakeB').value);
+    if(!(M>0)){blank();return null;}
+    const sBmax=M*ptBv;                       // real stake on B (after PT) used in the arb
+    const sAcap=sBmax*(1+eB)/(1+eA);          // matching A at the cap
+    sA=Math.floor(sAcap/(+step))*(+step);     // round A DOWN to the step
+    sB=Math.round( sA*(1+eA)/(1+eB) );        // rebalance real-stake B from rounded A
+    while(sB > sBmax){ sB-=1; }               // real stake B never exceeds M*PT
+    [sA,sB]=alignPlaceA(sA,sB,ptAv,step,sBmax); // snap A's real bet to the step, scale B to match
+    $('stakeA').value=sA;
+  }else{
+    let sAtyped=parseFloat($('stakeA').value);
+    if(!(sAtyped>0)){blank();return null;}
+    sB=round( sAtyped*(1+eA)/(1+eB), step );
+    sA=Math.round( sB*(1+eB)/(1+eA) );
+    [sA,sB]=alignPlaceA(sA,sB,ptAv,step,Infinity); // snap A's real bet to the step, scale B to match
+    $('stakeB').value=sB;
+  }
+  // SPECIAL CASE — HKJB (Leg A) vs sing (Leg B): both PLACE amounts must land on the step.
+  // Leg A was already snapped to the nearest step by alignPlaceA above. Here the hedge leg (sing)
+  // is rounded DOWN to the step — under-hedge slightly — so the A-win side (the HKJC leg, placed
+  // first) can never be pushed negative by the rounding. The cost is that the B-win side may dip
+  // slightly on a very thin bet; the red "一边输" warning still flags it if it goes negative.
+  let legBFloored=false;
+  if($('bkA').value==='HKJB' && $('bkB').value==='sing' && +step>1 && sB>0){
+    const placeBdn = Math.floor((sB/ptBv)/(+step))*(+step);  // real sing bet, rounded DOWN to the step
+    if(placeBdn>0){ sB = placeBdn*ptBv; legBFloored=true; }  // derive the exposure back from it
+  }
+  // returns & profit use EFFECTIVE odds (commission already taken out of winnings)
+  const retA=(1+eA)*sA, retB=(1+eB)*sB;
+  const profA=eA*sA - sB;   // A wins
+  const profB=eB*sB - sA;   // B wins
+  $('oBkA').textContent = $('bkA').value;
+  $('oBkB').textContent = $('bkB').value;
+  $('oStakeA').textContent=Math.round(sA).toLocaleString();
+  $('oStakeBout').textContent=Math.round(sB).toLocaleString();
+  // When A has PT, the step now rounds the PLACE amount on A (sA/ptAv), not the real stake — so
+  // label A's real stake "(from placed)" and B "(rebalanced)". Without PT it's the old behaviour.
+  const aRoundsPlace = (ptAv<1) && (+step>1);
+  if(+step>1){
+    if(aRoundsPlace){ $('oTagA').textContent='(from placed)'; $('oTagB').textContent = legBFloored ? '(placed ↓ to '+step+')' : '(rebalanced)'; }
+    else if(DIR==='B'){ $('oTagA').textContent='(rounded to '+step+')'; $('oTagB').textContent = legBFloored ? '(placed ↓ to '+step+')' : '(rebalanced)'; }
+    else { $('oTagB').textContent = legBFloored ? '(placed ↓ to '+step+')' : '(rounded to '+step+')'; $('oTagA').textContent='(rebalanced)'; }
+  }else{ $('oTagA').textContent=''; $('oTagB').textContent=''; }
+  // append effective-odds note where commission lowered the odds
+  if(rA<0) $('oTagA').textContent += ' eff '+eA.toFixed(3);
+  if(rB<0) $('oTagB').textContent += ' eff '+eB.toFixed(3);
+  $('oRetA').textContent=Math.round(retA).toLocaleString();
+  $('oRetB').textContent=Math.round(retB).toLocaleString();
+  const pa=profA.toFixed(0), pb=profB.toFixed(0);
+  $('oProfit').innerHTML=`<span class="${profA>=0?'pos':'neg'}">${pa}</span> / <span class="${profB>=0?'pos':'neg'}">${pb}</span>`;
+  const gap=Math.abs(profA-profB), worst=Math.min(profA,profB);
+  let pn=$('oProfitNote');
+  if(!pn){pn=document.createElement('div');pn.id='oProfitNote';pn.className='note';pn.style.marginTop='4px';$('oProfit').parentElement.parentElement.appendChild(pn);}
+  const box=$('outBox');
+  if(worst<0){
+    // a losing side — flag hard in red
+    box.style.background='rgba(248,81,73,.12)';
+    box.style.borderColor='var(--red)';
+    pn.innerHTML='<span style="color:var(--red);font-weight:700;font-size:13px">不行 — one side loses ('+(profA<0?'A':'B')+' wins → '+worst.toFixed(0)+'). Adjust odds/stake or use finer rounding.</span>';
+  }else{
+    box.style.background='';
+    box.style.borderColor='';
+    if(fellBack){
+      pn.innerHTML='<span style="color:var(--amber)">split mode had a losing side — reverted to <b>balanced</b> ('+profA.toFixed(0)+' / '+profB.toFixed(0)+').</span>';
+    }else if(isSplit()){
+      const tot=profA+profB;
+      const sharA=tot>0?Math.round(profA/tot*100):0;
+      pn.innerHTML='<span style="color:var(--dim)">split <b style="font-size:16px;color:#d29922">'+sharA+'%</b> A / <b style="font-size:16px;color:#d29922">'+(100-sharA)+'%</b> B — A win '+profA.toFixed(0)+', B win '+profB.toFixed(0)+'.</span>';
+    }else if(gap>Math.max(2,Math.abs(profA)*0.15)){
+      pn.innerHTML='<span style="color:var(--amber)">↔ sides differ by '+gap.toFixed(0)+' due to rounding — finer rounding evens it out.</span>';
+    }else{pn.textContent='';}
+  }
+
+  const placeA=round(sA/ptAv,1), placeB=round(sB/ptBv,1);
+  $('oPlaceA').textContent=placeA.toLocaleString();
+  $('oPlaceB').textContent=placeB.toLocaleString();
+  $('oOddsA').textContent='@'+oA;
+  $('oOddsB').textContent='@'+oB;
+  $('oSelA').textContent=$('selA').value||'';
+  $('oSelB').textContent=$('selB').value||'';
+  $('oPlBkA').textContent=$('bkA').value;
+  $('oPlBkB').textContent=$('bkB').value;
+  $('oPtAnote').textContent=ptAv<1?`(PT ${(ptAv*100).toFixed(0)}%)`:'';
+  $('oPtBnote').textContent=ptBv<1?`(PT ${(ptBv*100).toFixed(0)}%)`:'';
+
+  // Kelly extra unhedged stake on Leg A (only when we have pin vig data)
+  let kx=extraStake(oA);
+  const kr=$('oKellyRow'), pm=$('oPinManual');
+  const havePin = (PIN_VIG!=null && PIN_FAIR!=null);
+  // placed-history duplicate check (event+day+market type), unless overridden
+  prunePlaced();
+  const dup = (kx>0 && !BET_AGAIN) ? placedMatch(CUR_EV, CUR_DAY, CUR_MKT) : null;
+  if(kr && pm){
+    if(havePin && kx>0){
+      // show the extra bet, hide manual inputs
+      kr.style.display=''; pm.style.display='none';
+      $('oKellyBk').textContent=$('bkA').value;
+      $('oKellySel').textContent=$('selA').value||'';
+      $('oKellyOdds').textContent='@'+oA;
+      $('oKellyEv').textContent=$('event').value||'';
+      const pe = PIN_FAIR - 1/(oA+1);
+      if(STAKING.level){
+        // level stake mode: flat amount, floor still applied
+        $('oKellyNote').textContent='(level stake — flat '+(STAKING.levelStake!=null?STAKING.levelStake.toLocaleString():'0')+' · pin edge '+(pe*100).toFixed(2)+'% ≥ floor '+((STAKING.floor!=null?STAKING.floor:0.01)*100).toFixed(2)+'%)';
+      }else{
+        const half = PIN_VIG>EXTRA_VIG_MAX;
+        const edgeUsed = Math.min(Math.max(pe - 0.005, 0), 0.05);
+        $('oKellyNote').textContent='('+(half?(STAKING.kelly*EXTRA_HIVIG_FACTOR):STAKING.kelly)+'× Kelly'+(half?' — half, vig '+(PIN_VIG*100).toFixed(1)+'% > '+(EXTRA_VIG_MAX*100)+'%':'')+' · edge '+(edgeUsed*100).toFixed(2)+'% (pin '+(pe*100).toFixed(2)+'%, floor '+((STAKING.floor!=null?STAKING.floor:0.01)*100).toFixed(2)+'% − 0.5% haircut, cap 5%) · bet cap '+(STAKING.cap*100).toFixed(1)+'%)';
+      }
+      if(dup){
+        // already placed on this event+day+market → hide the extra + total, show only the warning + override
+        const newSugg = kx;                                  // freshly-computed suggestion (before we zero it)
+        const alreadyAmt = (dup.amt!=null) ? Number(dup.amt) : null;
+        kx=0;
+        $('oKelly').textContent='0';
+        $('oKellyHead').style.display='none';
+        $('oKellyEv').style.display='none';
+        $('oKellyNote').style.display='none';
+        $('oKellyTotRow').style.display='none';
+        const prevAmt  = (alreadyAmt!=null) ? alreadyAmt.toLocaleString() : '—';
+        const prevSel  = (dup.sel!==''&&dup.sel!=null) ? dup.sel : '—';
+        const prevOdds = (dup.odds!=null) ? ('@'+dup.odds) : '—';
+        // new suggestion + difference vs what's already placed (stake difference, not odds-weighted)
+        let diffLine='';
+        if(alreadyAmt!=null){
+          const diff = newSugg - alreadyAmt;
+          const diffStr = (diff>0?'+':'') + diff.toLocaleString();
+          const diffBg = diff>0 ? 'rgba(46,160,67,.18)' : (diff<0 ? 'rgba(248,81,73,.18)' : 'rgba(128,128,128,.15)');
+          const diffColor = diff>0 ? '#2ea043' : (diff<0 ? '#f85149' : 'var(--dim)');
+          const diffChip = '<b style="color:'+diffColor+';font-size:16px;background:'+diffBg+';padding:1px 8px;border-radius:5px">'+diffStr+'</b>';
+          const advice = diff<0 ? '<div style="margin-top:6px;font-size:14px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;color:#fff;background:#c1352d;padding:6px 10px;border-radius:6px">⛔ NOT SUGGESTED TO OVERRIDE — ALREADY PLACED MORE THAN THE NEW TARGET</div>' : '';
+          diffLine = '<br><span style="color:var(--ink)">new suggested: <b style="color:#2ea043">'+newSugg.toLocaleString()+'</b> · already placed: <b>'+prevAmt+'</b> · diff: '+diffChip+'</span>'+advice;
+        }else{
+          diffLine = '<br><span style="color:var(--ink)">new suggested: <b style="color:#2ea043">'+newSugg.toLocaleString()+'</b></span>';
+        }
+        $('oKellyDup').style.display='';
+        $('oKellyDup').innerHTML='⚠ already has bet on this game today ('+(dup.mkt==='ou'?'total':'handicap')+'): <b>'+prevAmt+'</b> · <b>'+prevSel+'</b> · <b>'+prevOdds+'</b> — tick below to bet again.'+diffLine;
+        $('oKellyAgainWrap').style.display='flex';
+        // dup warning state (not yet overridden) → no edit box
+        $('oKellyEditWrap').style.display='none';
+      }else{
+        $('oKellyHead').style.display='flex';
+        $('oKellyEv').style.display='';
+        $('oKellyNote').style.display='';
+        $('oKellyTotRow').style.display='flex';
+        $('oKelly').textContent=kx.toLocaleString();
+        $('oKellyDup').style.display='none';
+        const dupOv = placedMatch(CUR_EV,CUR_DAY,CUR_MKT);
+        const overriding = !!(dupOv&&BET_AGAIN);
+        $('oKellyAgainWrap').style.display = overriding ? 'flex' : 'none';
+        // editable log-amount box: only while override is active
+        if(overriding){
+          $('oKellyEditWrap').style.display='flex';
+          $('oKellySugg').textContent=kx.toLocaleString();
+          // default fill: if already placed less than the new suggestion, pre-fill the DIFF (top-up);
+          // otherwise pre-fill the full suggestion. Don't overwrite what the user has typed.
+          if(EXTRA_EDIT==null){
+            const prev = (dupOv.amt!=null) ? Number(dupOv.amt) : 0;
+            const topUp = kx - prev;
+            const fill = (topUp>0) ? topUp : kx;
+            $('oKellyEdit').value = fill;
+            EXTRA_EDIT = fill;   // so TOTAL + logging use the pre-filled amount, not the full kx
+          }
+        }else{
+          $('oKellyEditWrap').style.display='none';
+        }
+      }
+      // combined total to place on Leg A's bookie = arb place amount + extra.
+      // when overriding with a typed log amount, reflect that amount in the total instead of the computed kx.
+      const effExtra = (BET_AGAIN && EXTRA_EDIT!=null && EXTRA_EDIT>0) ? EXTRA_EDIT : kx;
+      const tot=placeA+effExtra;
+      $('oKellyTot').textContent=tot.toLocaleString();
+      $('oKellyTotLbl').textContent='TOTAL on '+$('bkA').value+' ('+placeA.toLocaleString()+' arb + '+effExtra.toLocaleString()+' extra)';
+    }else if(!havePin && $('oddsA').value && $('selA').value){
+      // no pin data → hide extra, show the two manual pin-odds boxes.
+      // box A = Leg A's OWN side (that's what setPinFromSides expects as pinSideA); box B = the other side.
+      kr.style.display='none'; pm.style.display='';
+      const selTxt=($('selA').value||'').trim();
+      $('oPinLblA').textContent = selTxt ? ('pin — '+selTxt+' HK') : 'pin — YOUR side (Leg A) HK';
+      $('oPinLblB').textContent = 'pin — other side HK';
+    }else{
+      kr.style.display='none'; pm.style.display='none';
+    }
+  }
+
+  // re-show the pin vig/edge row if we have pin data (calc's blank() may have hidden it earlier)
+  if(PIN_VIG!=null && PIN_FAIR!=null){
+    const pr=$('oPinRow'), tag=$('oPinTag');
+    if(pr&&tag){
+      pr.style.display='flex';
+      const iLegA=1/(oA+1), edge=PIN_FAIR-iLegA;
+      tag.innerHTML='<span style="color:var(--dim)">vig '+(PIN_VIG*100).toFixed(2)+'%</span> &nbsp; <b style="font-size:17px;color:'+(edge>=0?'var(--green)':'var(--red)')+'">edge '+(edge>=0?'+':'')+(edge*100).toFixed(2)+'%</b>';
+    }
+  }
+
+  return {sA,sB,retA,retB,profA,profB,placeA,placeB};
+}
+// Kelly extra unhedged stake on a leg given its HK odds (uses STAKING params, live)
+// vig gate for the extra bet: at/below this, full Kelly; above, half Kelly. No pin vig → no bet.
+const EXTRA_VIG_MAX=0.08;      // 8%
+const EXTRA_HIVIG_FACTOR=0.5; // half stake when vig above the threshold
+// user typed the two pin HK odds manually (no pin ref in alert) → drive the full pipeline
+function applyManualPin(){
+  const a=parseFloat($('oPinManA').value);   // Leg A's pin side (主/大)
+  const b=parseFloat($('oPinManB').value);   // the other side (客/小)
+  if(a>0 && b>0){
+    setPinFromSides(a,b);       // sets PIN_VIG, PIN_FAIR
+  }else{
+    PIN_VIG=null; PIN_FAIR=null; PIN_EDGE=null;
+  }
+  recomputeEdge();              // edge from current Odds A + PIN_FAIR
+  applyRuleMode();              // mode from edge (or bookie rule if cleared)
+  calc();                      // refresh stakes + extra bet display
+}
+function extraStake(hkjbHK){
+  placedNormalize();
+  if(placedAmbiguous(CUR_EV,CUR_DAY,CUR_MKT))return 0;
+  const KMULT=STAKING.kelly, BANKROLL=STAKING.bankroll, CAP=STAKING.cap;
+  if(!(hkjbHK>0)) return 0;
+  if(PIN_VIG==null || PIN_FAIR==null) return 0;      // no pin data → no extra bet
+  const pinEdge = PIN_FAIR - 1/(hkjbHK+1);           // THIS bet's pin edge
+  const floor = (STAKING.floor!=null) ? STAKING.floor : 0.01;
+  if(pinEdge < floor) return 0;                      // floor: only bet if raw edge >= floor (below → skip)
+  // LEVEL STAKE MODE: floor still gates (above), but size is a FLAT fixed amount — no Kelly / cap /
+  // bankroll / rounding. Every qualifying extra bet uses exactly STAKING.levelStake.
+  if(STAKING.level){
+    const flat = (STAKING.levelStake!=null) ? STAKING.levelStake : 0;
+    return flat>0 ? flat : 0;
+  }
+  const kmult = PIN_VIG<=EXTRA_VIG_MAX ? KMULT : KMULT*EXTRA_HIVIG_FACTOR;  // half above the vig gate
+  // size Kelly on the live pin edge, minus a 0.5% haircut, floored at 0 and capped at 5%:
+  //   edgeUsed = min( max(pinEdge - 0.5%, 0), 5% )   (only reached when pinEdge >= 1%)
+  // strong bets size bigger (live edge), but the 5% cap stops a stale-price reading producing a monster stake.
+  const HAIRCUT=0.005, EDGE_CAP=0.05;
+  const edgeUsed = Math.min(Math.max(pinEdge - HAIRCUT, 0), EDGE_CAP);
+  const d=hkjbHK+1, b=d-1, p=1/d+edgeUsed, q=1-p;
+  const kelly=(b*p-q)/b;
+  if(kelly<=0) return 0;
+  const raw=Math.min(kmult*kelly, CAP)*BANKROLL;
+  // round to nearest 100 normally; but if the raw suggestion is under 100, round to nearest 10 instead
+  return raw<100 ? Math.round(raw/10)*10 : Math.round(raw/100)*100;
+}
+['stakeA','stakeB','oddsB','round','selA','selB'].forEach(id=>$(id).addEventListener('input',calc));
+// editing Odds A recomputes the pin edge live, then re-applies the edge→mode rule
+$('oddsA').addEventListener('input',()=>{ recomputeEdge(); applyRuleMode(); });
+// bookie changes re-check the profit-mode rules (which then calls calc)
+['bkA','bkB'].forEach(id=>$(id).addEventListener('change',applyRuleMode));
+
+// push the two arb hedge legs (returns false if calc invalid)
+function pushArbLegs(){
+  const c=calc(); if(!c){flash('fill odds + the known stake first');return false;}
+  const date=$('logdate').value, lg=$('league').value, ev=$('event').value;
+  const pMin=Math.min(c.profA,c.profB), pMax=Math.max(c.profA,c.profB);
+  // pin vig/edge (if present) go on the Leg A row only
+  const vig = (PIN_VIG!=null) ? (PIN_VIG*100) : null;
+  const edge = (PIN_EDGE!=null) ? (PIN_EDGE*100) : null;
+  const placed = (typeof nowAccurate==='function') ? nowAccurate() : Date.now();
+  const koTs = CUR_KICK || null;
+  log.push({date,placed,ko:koTs,bk:$('bkA').value,lg,ev,sel:$('selA').value||'—',odds:+$('oddsA').value,stake:c.sA,pMin,pMax,vig,edge});
+  log.push({date,placed,ko:koTs,bk:$('bkB').value,lg,ev,sel:$('selB').value||'—',odds:+$('oddsB').value,stake:c.sB,pMin:0,pMax:0,vig:null,edge:null});
+  saveLog();
+  return true;
+}
+// push the single unhedged Kelly extra bet on Leg A (returns false if none)
+function pushExtraBet(){
+  placedNormalize();
+  if(placedAmbiguous(CUR_EV,CUR_DAY,CUR_MKT)){flash('Extra history needs review; no Extra added');return false;}
+  const oA=parseFloat($('oddsA').value);
+  const kx=extraStake(oA);
+  if(!(kx>0)){flash('no extra bet — Kelly is zero at these odds');return false;}
+  // duplicate guard: already placed an extra on this event+day+market, and not overridden
+  prunePlaced();
+  if(!BET_AGAIN && placedMatch(CUR_EV,CUR_DAY,CUR_MKT)){
+    flash('already placed an extra on this game today — tick "bet again" to override');
+    return false;
+  }
+  const date=$('logdate').value, lg=$('league').value, ev=$('event').value;
+  const vig = (PIN_VIG!=null) ? (PIN_VIG*100) : null;
+  const edge = (PIN_EDGE!=null) ? (PIN_EDGE*100) : null;
+  // when overriding a duplicate, allow a user-typed stake to be logged/recorded instead of the computed one
+  const stakeToLog = (BET_AGAIN && EXTRA_EDIT!=null && EXTRA_EDIT>0) ? EXTRA_EDIT : kx;
+  if(!(stakeToLog>0)){flash('log amount is zero — enter a stake to log');return false;}
+  // an unhedged single: its own profit range is 0 (win) to −stake (lose); we log 0/0 so it doesn't skew the arb est.
+  const oppBk = ($('bkB') && $('bkB').value) ? (' '+$('bkB').value) : '';
+  log.push({date,placed:((typeof nowAccurate==='function')?nowAccurate():Date.now()),ko:(CUR_KICK||null),bk:$('bkA').value,lg,ev,sel:($('selA').value||'—')+' (EXTRA'+oppBk+')',odds:oA,stake:stakeToLog,pMin:0,pMax:0,vig,edge});
+  saveLog();
+  // record into placed-history so a later re-arb of the same game warns us
+  // fallback market type from selection text if CUR_MKT wasn't set by the parser
+  let mkt = CUR_MKT;
+  if(!mkt){
+    const selTxt=($('selA').value||'').toLowerCase();
+    mkt = /大|小|over|under|o\/u|total|goal/.test(selTxt) ? 'ou'
+        : /[+\-]?\d|主|客|home|away|ah|handicap|hcp/.test(selTxt) ? 'hcp' : 'hcp';
+  }
+  recordPlaced(CUR_EV||ev, CUR_DAY||date, mkt, CUR_LINE, CUR_KICK, stakeToLog, ($('selA').value||''), oA, (lg||($('league')?$('league').value:'')||''));
+  return true;
+}
+// override checkbox: recompute so the extra stake reappears / logs
+function toggleBetAgain(){ BET_AGAIN = !!($('betAgain') && $('betAgain').checked); EXTRA_EDIT=null; calc(); }
+// user typed a custom log amount in the override box; store it (blank → revert to computed)
+function editExtraStake(){ const v=$('oKellyEdit').value; EXTRA_EDIT = (v===''||v==null) ? null : Math.max(0, Math.round(Number(v))); calc(); }
+function clearBetFields(){['selA','oddsA','stakeA','stakeB','oddsB','selB'].forEach(i=>$(i).value='');calc();}
+
+function addArbLegs(){ if(pushArbLegs()){render();syncPush();flash('2 arb legs added');clearBetFields();} }
+function addExtraBet(){ if(pushExtraBet()){render();syncPush();flash('extra bet added');clearBetFields();} }
+function addAll(){
+  const ok=pushArbLegs();
+  if(!ok) return;
+  const hadExtra=pushExtraBet();   // may or may not add depending on Kelly
+  render(); syncPush();
+  flash(hadExtra?'2 legs + extra added':'2 arb legs added');
+  clearBetFields();
+}
+
+function delRow(i){ if(ARBDESK_READONLY) return; const r=log[i]; if(r)tombAdd('log',logKey(r)); log.splice(i,1); saveTomb(); saveLog(); render(); syncPush(); }
+function clearLog(){ if(ARBDESK_READONLY) return; if(log.length&&!confirm('Clear all '+log.length+' legs?'))return; log.forEach(r=>tombAdd('log',logKey(r))); log=[]; saveTomb(); saveLog(); render(); syncPush(); }
+
+function render(){
+  const tb=$('logBody');
+  if(!log.length){tb.innerHTML='<tr><td colspan="5" class="empty">no legs yet — add from calculator</td></tr>';}
+  else{
+    tb.innerHTML=log.map((r,i)=>`<tr>
+      <td>${r.bk}</td><td>${r.sel}</td>
+      <td class="num">${r.odds}</td><td class="num">${r.stake.toLocaleString()}</td>
+      <td class="del" onclick="delRow(${i})">✕</td></tr>`).join('');
+  }
+  const turn=log.reduce((s,r)=>s+r.stake,0);
+  // est profit range = sum of each pair's min/max profit + POSITIVE rebates.
+  // Negative rebate (commission) already inside the profit via effective odds — not added.
+  const posReb=log.reduce((s,r)=>{const rt=reb(r.bk); return s+(rt>0?r.stake*rt:0);},0);
+  const minTot=log.reduce((s,r)=>s+(r.pMin||r.prof||0),0)+posReb;   // r.prof for legacy rows
+  const maxTot=log.reduce((s,r)=>s+(r.pMax||r.prof||0),0)+posReb;
+  $('sLegs').textContent=log.length;
+  $('sTurn').textContent=Math.round(turn).toLocaleString();
+  const same=Math.abs(minTot-maxTot)<0.5;
+  $('sReb').textContent=same?minTot.toFixed(1):(minTot.toFixed(1)+' ~ '+maxTot.toFixed(1));
+  $('sReb').className='v '+(minTot>=0?'pos':'neg');
+}
+
+// time from placement to kickoff in decimal hours, rounded to 2dp (e.g. 10:30 -> 10.5, 12:10 -> 12.17).
+// negative if placed after KO; blank if either time is unknown.
+function fmtToKO(placedMs, koMs){
+  if(placedMs==null || koMs==null) return '';
+  const hours = (koMs - placedMs) / 3600000;
+  return (Math.round(hours*100)/100).toString();
+}
+function tsv(){
+  // columns: date, time to KO, bookie, league, event, selection, odds, stake, [P/L], [rebate], [bet], [blank], pin vig, edge
+  return log.map(r=>{
+    const vig = r.vig!=null ? r.vig.toFixed(2)+'%' : '';
+    const edge = r.edge!=null ? (r.edge>=0?'+':'')+r.edge.toFixed(2)+'%' : '';
+    return [r.date, fmtToKO(r.placed, r.ko), r.bk,r.lg,r.ev,r.sel,r.odds,r.stake, '', '', '', '', vig, edge].join('\t');
+  }).join('\n');
+}
+function copyTSV(){
+  if(!log.length){flash('nothing to copy');return;}
+  navigator.clipboard.writeText(tsv()).then(()=>flash('✓ '+log.length+' rows copied — paste into bet record'));
+}
+function dlCSV(){
+  if(!log.length){flash('nothing to export');return;}
+  const head='date,time to KO,bookies,league,event,selection,odds,stake,P/L,rebate,bet,,pin vig,edge\n';
+  const body=log.map(r=>{
+    const vig = r.vig!=null ? r.vig.toFixed(2)+'%' : '';
+    const edge = r.edge!=null ? (r.edge>=0?'+':'')+r.edge.toFixed(2)+'%' : '';
+    return [r.date,`"${fmtToKO(r.placed, r.ko)}"`,r.bk,`"${r.lg}"`,`"${r.ev}"`,`"${r.sel}"`,r.odds,r.stake,'','','','',vig,edge].join(',');
+  }).join('\n');
+  const blob=new Blob([head+body],{type:'text/csv'});
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);
+  a.download='bets_'+$('logdate').value+'.csv';a.click();
+  flash('CSV downloaded');
+}
+function flash(m){const t=$('toast');t.textContent=m;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),1900);}
+
+// ===== AGENT BRIDGE (v19) =====================================================
+// Read-only interface for the local Python agent. It does NOT change any calculation.
+//   arbdeskFeed(text)  → put a TG alert into the paste box and parse it (same as pasting by hand)
+//   arbdeskState()     → current result as a plain object (Python reads this via page.evaluate)
+// The output schema is versioned; UI/layout changes don't affect it.
+function arbdeskFeed(text){
+  const box=$('tgPaste'); if(!box) return false;
+  box.value = text || '';
+  parseTG();
+  return true;
+}
+function arbdeskState(){
+  const num=v=>{ const n=parseFloat(v); return isFinite(n)?n:null; };
+  // signed-in = a real Firebase user; don't rely on the overlay being removed
+  // (under PageCrypt it may only be hidden, not removed).
+  const unlocked = !!ARBDESK_USER;
+  const out = {
+    schema: 1,
+    ready: unlocked && CLOCK_OK && !(()=>{const e=$('lockOverlay');return !!e&&e.getClientRects().length>0&&getComputedStyle(e).visibility!=='hidden';})(),
+    full_access: !ARBDESK_READONLY,
+    sync: ($('syncStatus') && $('syncStatus').textContent) || '',
+    parse_ok: false,
+    match: null, legs: [], profit: null, mode: MODE, mode_fell_back: false,
+    pin: null, extra: null, duplicate: null, total_on_A: null,
+    arb_ok: false, problems: []
+  };
+  const f = LAST_PARSE || {};
+  out.signal_amount = f.amounts || null;
+  out.parse_ok = !!(f.oddsA && f.oddsB) && !f.amountError;
+  if(f.amountError) out.problems.push('amount_invalid');
+  if(!out.parse_ok) out.problems.push('parse_failed');
+  out.match = {
+    event: $('event').value || null,
+    home: f.home || null, away: f.away || null,
+    league: $('league').value || null,
+    market: CUR_MKT,                     // 'hcp' | 'ou' | null
+    market_raw: f.market || null,
+    line: CUR_LINE,
+    record_date: $('logdate').value || null,
+    kickoff_ms: CUR_KICK,
+    kickoff_hkt: f.kickHKT || null,
+    stake_hint: (f.stake!=null ? f.stake : null)
+  };
+  ['bkA','bkB'].forEach(id=>{ const b=$(id).value; if(!CFG[b]) out.problems.push('unknown_bookie:'+b); });
+
+  // never report stakes left over from a previous alert when this one failed to parse
+  const c = out.parse_ok ? calc() : null;   // same function the UI uses
+  if(c){
+    const oA=num($('oddsA').value), oB=num($('oddsB').value);
+    const bkA=$('bkA').value, bkB=$('bkB').value;
+    out.legs = [
+      { leg:'A', bookie:bkA, selection:$('selA').value||'', odds:oA, stake_real:c.sA, place:c.placeA, pt:pt(bkA) },
+      { leg:'B', bookie:bkB, selection:$('selB').value||'', odds:oB, stake_real:c.sB, place:c.placeB, pt:pt(bkB) }
+    ];
+    out.profit = { if_A_wins: Math.round(c.profA), if_B_wins: Math.round(c.profB) };
+    out.arb_ok = Math.min(c.profA, c.profB) >= 0;
+    if(!out.arb_ok) out.problems.push('negative_side');
+    const note = $('oProfitNote') ? $('oProfitNote').textContent : '';
+    out.mode_fell_back = /reverted to/i.test(note);
+
+    if(PIN_VIG!=null && PIN_FAIR!=null){
+      out.pin = { vig: PIN_VIG, edge: (PIN_EDGE!=null?PIN_EDGE:null) };
+    }
+    const kx = extraStake(oA);           // suggested extra (Kelly), before duplicate handling
+    if(kx>0){
+      const dupRec = placedMatch(CUR_EV, CUR_DAY, CUR_MKT);
+      const overriding = !!(dupRec && BET_AGAIN);
+      const amount = dupRec
+        ? (overriding ? ((EXTRA_EDIT!=null && EXTRA_EDIT>0) ? EXTRA_EDIT : kx) : 0)
+        : kx;
+      out.extra = { bookie:bkA, selection:$('selA').value||'', odds:oA, suggested:kx, amount:amount };
+      if(dupRec){
+        const already = (dupRec.amt!=null) ? Number(dupRec.amt) : null;
+        out.duplicate = {
+          already_amount: already,
+          already_selection: dupRec.sel || null,
+          already_odds: (dupRec.odds!=null ? dupRec.odds : null),
+          diff: (already!=null ? kx - already : null),
+          override: BET_AGAIN
+        };
+        if(!overriding) out.problems.push('duplicate_extra');
+      }
+      out.total_on_A = c.placeA + amount;
+    }else{
+      out.total_on_A = c.placeA;
+    }
+  }else if(out.parse_ok){
+    out.problems.push('no_calc');
+  }
+  return JSON.parse(JSON.stringify(out));
+}
+window.arbdeskFeed = arbdeskFeed;
+window.arbdeskState = arbdeskState;
+renderCfg();
+renderRules();
+renderEdge();
+renderStaking();
+renderPlaced();
+// sync theme dropdown to the active theme (startup applyTheme ran before the DOM existed)
+{const s=$('themeSel'); if(s){let t='warmlight';try{t=localStorage.getItem('arbTheme')||'warmlight';}catch(e){} s.value=t;}}
+syncDropdowns();
+if(CFG['HKJB'])$('bkA').value='HKJB';
+if(CFG['198 fix'])$('bkB').value='198 fix';
+setDir('B');
+applyRuleMode();
+render();
+// verify network time on load; until it confirms, prunePlaced() is a no-op (nothing auto-removed).
+// (the lock screen may have already started this — startClockSyncOnce guards against double-run.)
+startClockSyncOnce();
+// cloud pull now happens after sign-in (in finishUnlock), since the DB requires an auth token.
+</script>
+</body>
+</html>
